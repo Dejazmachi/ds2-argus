@@ -1,6 +1,6 @@
 # Argus
 
-**An AI agent that watches Greek open data and warns farmers before trouble hits.** Built for the DS2 Hackathon 2026 ("Make the Pilot Data Make Sense").
+**An AI agent that watches DS2 pilot data and warns farmers and cities before trouble hits.** Built for the DS2 Hackathon 2026 ("Make the Pilot Data Make Sense").
 
 Argus is named after the hundred-eyed watchman of Greek myth. It reads the DS2 pilot datasets through the DS2 Connector and turns them into plain answers: a decision, the reason, what's normal, and the exact readings it used.
 
@@ -20,7 +20,7 @@ It answers in English, Greek, Slovenian or Romanian.
 ## How it works
 
 ```
-DS2 Connector APIs  ->  tools (list_datasets, get_data, summarise)  ->  Claude  ->  answer + evidence
+DS2 Connector APIs  ->  tools (list_datasets, get_data, summarise, quality_check, compare)  ->  Claude  ->  answer + evidence + chart
 ```
 
 - **No hardcoded answers.** The model picks from a small set of general tools, so new questions work too.
@@ -31,7 +31,9 @@ DS2 Connector APIs  ->  tools (list_datasets, get_data, summarise)  ->  Claude  
 | Part | File |
 | --- | --- |
 | Connector client (the only file that talks to DS2) | `lib/ds2/connector.ts` |
-| Sample data, used until the live Connector is set | `lib/ds2/samples.ts` |
+| Sample data, used when no data offers are set | `lib/ds2/samples.ts` |
+| Quality checks and daily series | `lib/ds2/quality.ts` |
+| Alerts feed (rules, no model call) | `lib/agent/alerts.ts`, `app/api/alerts/route.ts` |
 | Agent tools | `lib/agent/tools.ts` |
 | Agent loop and prompt | `lib/agent/run.ts` |
 | API: `POST /api/ask { question, lang }` | `app/api/ask/route.ts` |
@@ -60,10 +62,28 @@ docker run --rm -p 3000:3000 --env-file .env.local argus
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Model key. Empty means a mock answer. |
 | `AI_MODEL` | Claude model id (default `claude-opus-5-5`). |
-| `DS2_CONNECTOR_URL` | Base URL of the DS2 Connector. Empty means sample data. |
-| `DS2_TOKEN_<DATASET_ID>` | Access token for one dataset, for example `DS2_TOKEN_GR_SOIL`. |
+| `DS2_DATASETS` | Our short ids for the DS2 data offers, comma separated (for example `gr-soil,si-air`). Empty means sample data. |
+| `DS2_<ID>_URL` | The offer's Endpoint, from Local Catalog > My Acquired Assets > Request Access > Transfer with Saved Agreement > Fetch Data. |
+| `DS2_<ID>_TOKEN` | The offer's Authorization token from the same screen. Sent as the `Authorization` header. |
+| `DS2_<ID>_NAME`, `_PILOT`, `_NOTES` | Optional: a readable name, the pilot, and what's normal for this data. |
 
-Keys never go in the repo or in GitHub issues.
+`<ID>` is the id in capitals with dashes as underscores: `gr-soil` becomes `DS2_GR_SOIL_URL`.
+
+Argus reads the first page of each offer to learn its fields, then pages from the newest records. It handles `{ page, pageSize, total, items }` responses and the `fromTime` / `toTime` filters. Some pilot data is historical, so "stale" means a sensor stopped while others in the same dataset kept reporting.
+
+Keys and tokens never go in the repo, the Helm values, or GitHub issues.
+
+## Package for DS2 (bonus)
+
+Following [the official hackathon guide](https://github.com/ds2-eu/HackathonDS2):
+
+```bash
+docker build -t argus:0.1.0 .
+docker save -o argus-0.1.0.tar argus:0.1.0     # image for the Marketplace upload
+cd chart && zip -r argus.zip argus/            # Helm chart for the Marketplace upload
+```
+
+The chart in `chart/argus` uses the DS2 base chart, listens on port 3000 and takes its settings from `values.yaml`. Then publish it as an on-premise asset in the DS2 Module Marketplace and open the "Marketplace Published Agent argus" issue with the variable names (no values).
 
 ## Built with
 

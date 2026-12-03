@@ -14,7 +14,8 @@ export type Issue = {
 const HOUR = 3_600_000;
 
 function numericColumns(dataset: Dataset) {
-  return dataset.fields.filter((f) => f.unit).map((f) => f.name);
+  // numeric: false means the live data never had a number in this column (for example pm1 not measured).
+  return dataset.fields.filter((f) => f.numeric !== false && (f.numeric || f.unit)).map((f) => f.name);
 }
 
 function groups(rows: Row[], dataset: Dataset): [string, Row[]][] {
@@ -33,7 +34,9 @@ function label(dataset: Dataset, group: string) {
   return `${dataset.groupField.replace(/_id$/, "").replace(/_/g, " ")} ${group}`;
 }
 
-export function qualityIssues(dataset: Dataset, rows: Row[], now = Date.now()): Issue[] {
+// "Stale" is judged against the newest reading in the same dataset, not today's date, because some
+// pilot data is historical. A station that stops while the others carry on is what we flag.
+export function qualityIssues(dataset: Dataset, rows: Row[]): Issue[] {
   const issues: Issue[] = [];
   const t = dataset.timeField;
   const cols = numericColumns(dataset);
@@ -42,20 +45,21 @@ export function qualityIssues(dataset: Dataset, rows: Row[], now = Date.now()): 
   if (!measured.length) {
     return [{ kind: "missing", detail: "No readings came back for this dataset." }];
   }
+  const now = Math.max(...measured.map((r) => Date.parse(String(r[t]))).filter(Number.isFinite));
 
   for (const [group, groupRows] of groups(measured, dataset)) {
     const sorted = [...groupRows].sort((a, b) => String(a[t]).localeCompare(String(b[t])));
     const last = sorted[sorted.length - 1];
     const where = label(dataset, group);
 
-    if (dataset.cadenceHours) {
+    if (dataset.cadenceHours && dataset.groupField) {
       const ageH = (now - Date.parse(String(last[t]))) / HOUR;
       if (ageH > dataset.cadenceHours * 2) {
         issues.push({
           kind: "stale",
           where,
           time: String(last[t]),
-          detail: `No new reading for ${Math.round(ageH / 24)} days (last one ${String(last[t]).slice(0, 10)}).`,
+          detail: `No new reading for ${Math.round(ageH / 24)} days (last one ${String(last[t]).slice(0, 10)}), while others in this dataset kept reporting.`,
         });
       }
     }
@@ -76,9 +80,9 @@ export function qualityIssues(dataset: Dataset, rows: Row[], now = Date.now()): 
       }
 
       // Zero is a normal repeat (no rain), so only other repeated values count as stuck.
-      const tail = values.slice(-4).map(Number);
-      if (tail.length === 4 && tail[0] !== 0 && tail.every((v) => Number.isFinite(v) && v === tail[0])) {
-        issues.push({ kind: "flat", where, column: col, value: tail[0], detail: `${col} has read exactly ${tail[0]} four times in a row. The sensor may be stuck.` });
+      const tail = values.slice(-6).map(Number);
+      if (tail.length === 6 && tail[0] !== 0 && tail.every((v) => Number.isFinite(v) && v === tail[0])) {
+        issues.push({ kind: "flat", where, column: col, value: tail[0], detail: `${col} has read exactly ${tail[0]} six times in a row. The sensor may be stuck.` });
       }
     }
   }
@@ -91,11 +95,17 @@ export function limitIssues(dataset: Dataset, rows: Row[]): Issue[] {
   const t = dataset.timeField;
   const measured = rows.filter((r) => Number(r.forecast ?? 0) !== 1);
   for (const [group, groupRows] of groups(measured, dataset)) {
-    const last = [...groupRows].sort((a, b) => String(a[t]).localeCompare(String(b[t]))).pop();
+    const sorted = [...groupRows].sort((a, b) => String(a[t]).localeCompare(String(b[t])));
+    const last = sorted[sorted.length - 1];
     if (!last) continue;
+    // Limits are daily, so hourly data is averaged over the 24 hours before the newest reading.
+    const lastTime = Date.parse(String(last[t]));
+    const lastDay = sorted.filter((r) => lastTime - Date.parse(String(r[t])) < 24 * HOUR);
+    const averaged = lastDay.length > 1;
     for (const limit of dataset.limits ?? []) {
-      const v = Number(last[limit.column]);
-      if (!Number.isFinite(v)) continue;
+      const vals = lastDay.map((r) => Number(r[limit.column])).filter((x) => isReading(x));
+      if (!vals.length) continue;
+      const v = Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
       if ((limit.below !== undefined && v < limit.below) || (limit.above !== undefined && v > limit.above)) {
         const unit = dataset.fields.find((f) => f.name === limit.column)?.unit ?? "";
         issues.push({
@@ -104,7 +114,7 @@ export function limitIssues(dataset: Dataset, rows: Row[]): Issue[] {
           column: limit.column,
           value: v,
           time: String(last[t]),
-          detail: `${limit.column.replace(/_/g, " ")} is ${v}${unit === "%" ? "%" : ` ${unit}`}, ${limit.meaning}.`,
+          detail: `${limit.column.replace(/_/g, " ")} ${averaged ? "averaged" : "is"} ${v}${unit === "%" ? "%" : ` ${unit}`}${averaged ? " over the last 24 hours" : ""}, ${limit.meaning}.`,
         });
       }
     }
@@ -130,4 +140,8 @@ export function dailySeries(dataset: Dataset, rows: Row[], column: string, byGro
     const unit = dataset.fields.find((f) => f.name === column)?.unit;
     return { label: group === "all" ? dataset.name : label(dataset, group), unit, points };
   });
+}
+
+function isReading(x: number) {
+  return Number.isFinite(x) && x >= 0;
 }

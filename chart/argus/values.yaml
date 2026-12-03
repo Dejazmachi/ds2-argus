@@ -1,0 +1,11 @@
+# values
+# Set at deployment time. Never put real keys or tokens in this file or in the GitHub issue.
+arguscomponent1:
+  config:
+    ANTHROPIC_API_KEY: ""
+    AI_MODEL: "claude-opus-5-5"
+    # Our ids for the DS2 data offers, comma separated. Empty means Argus runs on sample data.
+    DS2_DATASETS: ""
+    # One URL and token per id, from Local Catalog > My Acquired Assets > Fetch Data. Example for id gr-soil:
+    DS2_GR_SOIL_URL: ""
+    DS2_GR_SOIL_TOKEN: ""

@@ -1,4 +1,4 @@
-// Sample Greek farm data, used only until the live Connector is wired up (DS2_CONNECTOR_URL unset).
+// Sample data, used when no DS2 data offers are set (DS2_DATASETS empty). Same ids work live too.
 // Shaped like the plan's farmer story. Replace field names once we see the real dataset cards.
 import type { Dataset, Row } from "./types";
 

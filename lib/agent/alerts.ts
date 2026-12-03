@@ -26,7 +26,7 @@ export async function computeAlerts(): Promise<{ alerts: Alert[]; checked: strin
         const rows = await getRows(d.id, { limit: 10_000 });
         checked.push(d.id);
         for (const issue of limitIssues(d, rows)) alerts.push(await limitAlert(d, issue, datasets));
-        for (const issue of qualityIssues(d, rows)) alerts.push(qualityAlert(d, issue));
+        alerts.push(...collapse(d, qualityIssues(d, rows)));
       } catch {
         failed.push(d.id);
       }
@@ -61,6 +61,20 @@ async function limitAlert(d: Dataset, issue: Issue, all: Dataset[]): Promise<Ale
     pilot: d.pilot,
     ask: `What should I do about ${issue.where ?? d.name} (${issue.column?.replace(/_/g, " ")})?`,
   };
+}
+
+/** One alert per problem type and column, so 30 stuck stations read as one line, not 30. */
+function collapse(d: Dataset, issues: Issue[]): Alert[] {
+  const byKey = new Map<string, Issue[]>();
+  for (const i of issues) byKey.set(`${i.kind}:${i.column ?? ""}`, [...(byKey.get(`${i.kind}:${i.column ?? ""}`) ?? []), i]);
+  return [...byKey.values()].map((group) => {
+    if (group.length === 1) return qualityAlert(d, group[0]);
+    const alert = qualityAlert(d, { ...group[0], where: `${group.length} places in ${d.name}` });
+    const places = group.map((i) => i.where).filter(Boolean);
+    alert.why = `${group[0].detail} Also: ${places.slice(1, 6).join(", ")}${places.length > 6 ? ` and ${places.length - 6} more` : ""}.`;
+    if (group[0].where) alert.why = `${cap(group[0].where)}: ${alert.why}`;
+    return alert;
+  });
 }
 
 function qualityAlert(d: Dataset, issue: Issue): Alert {

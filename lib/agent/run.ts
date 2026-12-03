@@ -22,7 +22,8 @@ function systemPrompt(lang: Lang) {
 Today is ${new Date().toISOString().slice(0, 10)}.
 
 How to answer:
-- Use the tools to read the data. Never invent a number.
+- Use the tools to read the data. Never invent a number. Start with list_datasets to learn the dataset ids and field names.
+- Some pilot data is historical. When the newest reading is older than today, treat its time as "now", and say which date the answer is about.
 - First line: the direct answer to the question, in a few words (for example "No, don't water field 2 tomorrow.").
 - Then 2 to 4 short sentences: why, with the actual readings, their time, and the dataset they came from, and what's normal for comparison.
 - If the data is missing, stale, or can't answer the question, say "I can't tell" and explain why. Run quality_check when a reading looks odd.
@@ -87,7 +88,18 @@ export async function runAgent(question: string, lang: Lang = "en"): Promise<Age
 
 // No key: read the same data the farmer question needs, and say plainly that the model is mocked.
 async function mockAgent(question: string, calls: DataCall[]): Promise<AgentResult> {
-  await runTool("list_datasets", {}, calls);
+  const datasets = (await runTool("list_datasets", {}, calls)) as { id: string; name: string }[];
+  if (!datasets.some((d) => d.id === "gr-soil")) {
+    return {
+      answer:
+        `Sample answer (no model key set, so this reply is not written by the model).\n` +
+        `Argus can read ${datasets.length} datasets: ${datasets.map((d) => d.name).join(", ")}. ` +
+        `Add ANTHROPIC_API_KEY to .env.local to get a real answer to: "${question}"`,
+      calls,
+      model: "mock",
+      mode: "mock-model",
+    };
+  }
   const soil = (await runTool("summarise", { dataset: "gr-soil", column: "soil_moisture", where: { field_id: "2" } }, calls)) as {
     latest?: number;
   };

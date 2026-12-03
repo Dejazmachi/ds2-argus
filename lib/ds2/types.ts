@@ -1,8 +1,8 @@
 // Shared shapes for DS2 pilot data, whether it comes live through the Connector or from samples.
 
-export type Pilot = "Greece" | "Slovenia" | "Romania";
+export type Pilot = "Greece" | "Slovenia" | "Romania" | (string & {});
 
-export type Field = { name: string; unit?: string; description?: string };
+export type Field = { name: string; unit?: string; numeric?: boolean; description?: string };
 
 export type Dataset = {
   id: string;
