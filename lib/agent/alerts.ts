@@ -1,0 +1,128 @@
+// The alerts feed shown when the page opens. Plain rules over the same Connector data, no model call,
+// so it is fast, free and always the same for the same data. "Ask Argus" on an alert hands it to the agent.
+import { getRows, listDatasets } from "@/lib/ds2/connector";
+import { colName, limitIssues, qualityIssues, type Issue } from "@/lib/ds2/quality";
+import type { Dataset, Pilot } from "@/lib/ds2/types";
+
+export type Alert = {
+  level: "warning" | "data";
+  title: string;
+  why: string;
+  dataset: string;
+  datasetName: string;
+  pilot: Pilot;
+  ask: string;
+};
+
+export async function computeAlerts(): Promise<{ alerts: Alert[]; checked: string[]; failed: string[] }> {
+  const datasets = await listDatasets();
+  const alerts: Alert[] = [];
+  const checked: string[] = [];
+  const failed: string[] = [];
+
+  await Promise.all(
+    datasets.map(async (d) => {
+      try {
+        const rows = await getRows(d.id, { limit: 10_000 });
+        checked.push(d.id);
+        alerts.push(...(await limitAlerts(d, limitIssues(d, rows), datasets)));
+        alerts.push(...collapse(d, qualityIssues(d, rows)));
+      } catch {
+        failed.push(d.id);
+      }
+    }),
+  );
+
+  const pilotOrder: Pilot[] = ["Greece", "Slovenia", "Romania"];
+  alerts.sort(
+    (a, b) =>
+      (a.level === b.level ? 0 : a.level === "warning" ? -1 : 1) ||
+      pilotOrder.indexOf(a.pilot) - pilotOrder.indexOf(b.pilot),
+  );
+  return { alerts, checked, failed };
+}
+
+/** Up to 3 places get their own alert; more than that become one alert that names the worst five. */
+async function limitAlerts(d: Dataset, issues: Issue[], all: Dataset[]): Promise<Alert[]> {
+  const byColumn = new Map<string, Issue[]>();
+  for (const i of issues) byColumn.set(i.column ?? "", [...(byColumn.get(i.column ?? "") ?? []), i]);
+  const out: Alert[] = [];
+  for (const [column, list] of byColumn) {
+    if (list.length <= 3) {
+      for (const i of list) out.push(await limitAlert(d, i, all));
+      continue;
+    }
+    const limit = d.limits?.find((l) => l.column === column);
+    const worst = [...list].sort((a, b) => (limit?.below !== undefined ? Number(a.value) - Number(b.value) : Number(b.value) - Number(a.value)));
+    const unit = d.fields.find((f) => f.name === column)?.unit ?? "";
+    const top = worst.slice(0, 5).map((i) => `${i.where} ${i.value}${unit === "%" ? "%" : ` ${unit}`}`);
+    out.push({
+      level: "warning",
+      title: `${list.length} places: ${colName(d, column)}, ${limit?.meaning ?? "past its limit"}`,
+      why: `Worst first: ${top.join(", ")}${list.length > 5 ? `, and ${list.length - 5} more` : ""}.`,
+      dataset: d.id,
+      datasetName: d.name,
+      pilot: d.pilot,
+      ask: `Which places in ${d.name} need attention for ${colName(d, column)} right now, and why?`,
+    });
+  }
+  return out;
+}
+
+async function limitAlert(d: Dataset, issue: Issue, all: Dataset[]): Promise<Alert> {
+  let why = cap(issue.detail);
+  const unit = d.fields.find((f) => f.name === issue.column)?.unit ?? "";
+  // Farmer context: add the rain forecast from the same pilot, if there is one.
+  const weather = all.find((x) => x.pilot === d.pilot && x.fields.some((f) => f.name === "forecast"));
+  if (weather && d.id !== weather.id) {
+    const forecast = await getRows(weather.id, { where: { forecast: 1 } }).catch(() => []);
+    const rain = forecast.reduce((sum, r) => sum + Number(r.rain ?? 0), 0);
+    if (forecast.length) why += ` Rain forecast for the next ${forecast.length} days: ${Math.round(rain * 10) / 10} mm.`;
+  }
+  return {
+    level: "warning",
+    title: `${cap(issue.where ?? d.name)}: ${colName(d, issue.column ?? "")} ${issue.value}${unit === "%" ? "%" : ` ${unit}`}`,
+    why,
+    dataset: d.id,
+    datasetName: d.name,
+    pilot: d.pilot,
+    ask: `What should I do about ${issue.where ?? d.name} (${colName(d, issue.column ?? "")})?`,
+  };
+}
+
+/** One alert per problem type and column, so 30 stuck stations read as one line, not 30. */
+function collapse(d: Dataset, issues: Issue[]): Alert[] {
+  const byKey = new Map<string, Issue[]>();
+  for (const i of issues) byKey.set(`${i.kind}:${i.column ?? ""}`, [...(byKey.get(`${i.kind}:${i.column ?? ""}`) ?? []), i]);
+  return [...byKey.values()].map((group) => {
+    if (group.length === 1) return qualityAlert(d, group[0]);
+    const alert = qualityAlert(d, { ...group[0], where: `${group.length} places in ${d.name}` });
+    const places = group.map((i) => i.where).filter(Boolean);
+    alert.why = `${group[0].detail} Also: ${places.slice(1, 6).join(", ")}${places.length > 6 ? ` and ${places.length - 6} more` : ""}.`;
+    if (group[0].where) alert.why = `${cap(group[0].where)}: ${alert.why}`;
+    return alert;
+  });
+}
+
+function qualityAlert(d: Dataset, issue: Issue): Alert {
+  const titles: Record<Issue["kind"], string> = {
+    stale: "has stopped reporting",
+    missing: "has empty readings",
+    impossible: "sent an impossible reading",
+    flat: "may be stuck",
+    limit: "is past its limit",
+  };
+  return {
+    level: "data",
+    title: `${cap(issue.where ?? d.name)} ${titles[issue.kind]}`,
+    why: issue.detail,
+    dataset: d.id,
+    datasetName: d.name,
+    pilot: d.pilot,
+    ask: `Which readings in ${d.name} should I not trust today, and why?`,
+  };
+}
+
+function cap(s: string) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
