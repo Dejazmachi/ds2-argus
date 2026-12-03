@@ -4,6 +4,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { connectorMode, getRows, listDatasets } from "@/lib/ds2/connector";
 import { colName, dailySeries, limitIssues, qualityIssues } from "@/lib/ds2/quality";
 import type { DataCall, Dataset, Query, Row } from "@/lib/ds2/types";
+import { rainForecast } from "@/lib/weather";
 
 export const tools: Anthropic.Beta.BetaTool[] = [
   {
@@ -79,9 +80,20 @@ export const tools: Anthropic.Beta.BetaTool[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "rain_forecast",
+    description:
+      "Rain forecast for the next 3 days in one Greek region (from Open-Meteo, not DS2): rain in mm and chance of rain per day, plus how much water crops lose per day (mm) and the coldest and warmest temperature (°C, frost at 1°C or below). Use it for any watering decision: if a field is dry but enough rain is due (about 5 mm or more in the next 2 days), the farmer can usually wait.",
+    input_schema: {
+      type: "object",
+      properties: { region: { type: "string", description: "Region name as in the data, for example Larisas" } },
+      required: ["region"],
+      additionalProperties: false,
+    },
+  },
 ];
 
-type Input = { dataset?: string; column?: string; datasetA?: string; datasetB?: string; columnB?: string } & Query;
+type Input = { region?: string; dataset?: string; column?: string; datasetA?: string; datasetB?: string; columnB?: string } & Query;
 
 async function datasetById(id: string): Promise<Dataset> {
   const d = (await listDatasets()).find((x) => x.id === id);
@@ -114,6 +126,17 @@ export async function runTool(name: string, input: Input, log: DataCall[]): Prom
 
 async function dispatch(name: string, input: Input, call: DataCall) {
   const query: Query = { from: input.from, to: input.to, where: input.where, limit: input.limit };
+
+  if (name === "rain_forecast") {
+    const region = need(input.region, "region");
+    call.source = "open-meteo";
+    call.dataset = `rain forecast · ${region}`;
+    const f = await rainForecast(region);
+    if (!f) throw new Error(`No known location for region "${region}".`);
+    call.rows = f.days.length;
+    call.preview = f.days.map((d) => ({ ...d }));
+    return f;
+  }
 
   if (name === "list_datasets") {
     const datasets = await listDatasets();

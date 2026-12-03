@@ -8,7 +8,9 @@ export const metadata: Metadata = {
   description: product.tagline,
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
@@ -17,7 +19,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <Link href="/" className="font-semibold">
               {product.name}
             </Link>
-            <span className="text-sm text-muted-foreground">Reads DS2 pilot data through the Connector</span>
+            <span className="text-sm text-muted-foreground">
+              Reads DS2 pilot data through the Connector
+            </span>
           </nav>
         </header>
         {children}

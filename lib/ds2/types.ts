@@ -45,7 +45,7 @@ export type DataCall = {
   params: Record<string, unknown>;
   /** Plain title for the chart drawn from this call's series. */
   chartTitle?: string;
-  source: "connector" | "sample";
+  source: "connector" | "sample" | "open-meteo";
   rows: number;
   ms: number;
   preview: Row[];

@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   Calculator,
+  CloudRain,
   Check,
   FlaskConical,
   GitCompare,
@@ -12,6 +13,12 @@ import {
   ShieldCheck,
   Sprout,
   TriangleAlert,
+  Volume2,
+  Square,
+  Share2,
+  Copy,
+  Download,
+  MessageCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -45,6 +52,12 @@ function farmerStep(c: DataCall) {
   const noun = dataNoun(c.dataset);
   const n = c.rows.toLocaleString();
   switch (c.tool) {
+    case "rain_forecast":
+      return {
+        Icon: CloudRain,
+        title: `Checked the rain forecast${c.params.region ? ` for ${String(c.params.region)}` : ""}`,
+        detail: "Next 3 days, from Open-Meteo",
+      };
     case "list_datasets":
       return {
         Icon: Search,
@@ -91,6 +104,156 @@ type Result = {
   mode: string;
   source: string;
 };
+
+const VOICE_LANG: Record<string, string> = {
+  en: "en-GB",
+  el: "el-GR",
+  sl: "sl-SI",
+  ro: "ro-RO",
+};
+
+/** Reads the answer aloud with the browser's own voice, for farmers out in the field. */
+function SpeakButton({ text, lang }: { text: string; lang: string }) {
+  const [speaking, setSpeaking] = useState(false);
+  if (typeof window === "undefined" || !("speechSynthesis" in window))
+    return null;
+  function toggle() {
+    const synth = window.speechSynthesis;
+    if (speaking) {
+      synth.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const plain = text
+      .replace(/\|/g, " ")
+      .replace(/[*_#`>-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const u = new SpeechSynthesisUtterance(plain);
+    u.lang = VOICE_LANG[lang] ?? "en-GB";
+    const voice = synth
+      .getVoices()
+      .find((v) => v.lang.toLowerCase().startsWith(u.lang.slice(0, 2)));
+    if (voice) u.voice = voice;
+    u.onend = () => setSpeaking(false);
+    u.onerror = () => setSpeaking(false);
+    synth.cancel();
+    synth.speak(u);
+    setSpeaking(true);
+  }
+  return (
+    <button
+      onClick={toggle}
+      className="flex shrink-0 items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm hover:bg-muted"
+      aria-label={speaking ? "Stop reading" : "Read the answer aloud"}
+    >
+      {speaking ? (
+        <Square className="h-4 w-4" aria-hidden />
+      ) : (
+        <Volume2 className="h-4 w-4" aria-hidden />
+      )}
+      {speaking ? "Stop" : "Listen"}
+    </button>
+  );
+}
+
+function plainText(md: string) {
+  return md
+    .replace(/\*\*/g, "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\|/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+/** Share the answer with a co-op, agronomist or family member. The farmer picks who gets it; nothing is sent by Argus itself. */
+function ShareButton({
+  question,
+  answer,
+}: {
+  question: string;
+  answer: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const when = new Date().toLocaleString([], {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const text = `Argus farm report, ${when}\n\nQuestion: ${question}\n\n${plainText(answer)}\n\nFrom live DS2 soil sensors and the Open-Meteo forecast.`;
+  const flash = (m: string) => {
+    setNote(m);
+    setTimeout(() => setNote(""), 2500);
+  };
+  async function native() {
+    try {
+      await navigator.share({ title: "Argus farm report", text });
+      setOpen(false);
+    } catch {
+      /* the farmer closed the share sheet */
+    }
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash("Copied. Paste it anywhere.");
+    } catch {
+      flash("Couldn't copy. Try Download instead.");
+    }
+  }
+  function download() {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `argus-report-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    flash("Saved to your downloads.");
+  }
+  const item =
+    "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted";
+  return (
+    <div className="relative shrink-0">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm hover:bg-muted"
+      >
+        <Share2 className="h-4 w-4" aria-hidden /> Share
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-2 w-64 rounded-xl border border-border bg-card p-1.5 shadow-lg">
+          {typeof navigator !== "undefined" && "share" in navigator && (
+            <button className={item} onClick={native}>
+              <Share2 className="h-4 w-4" aria-hidden /> Share with an app…
+            </button>
+          )}
+          <a
+            className={item}
+            href={`https://wa.me/?text=${encodeURIComponent(text)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <MessageCircle className="h-4 w-4" aria-hidden /> Send on WhatsApp
+          </a>
+          <button className={item} onClick={copy}>
+            <Copy className="h-4 w-4" aria-hidden /> Copy the text
+          </button>
+          <button className={item} onClick={download}>
+            <Download className="h-4 w-4" aria-hidden /> Download as a file
+          </button>
+          <p className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">
+            {note ||
+              "You choose who gets it. Argus never sends your data on its own."}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function AskPanel({
   examples,
@@ -279,15 +442,21 @@ export function AskPanel({
       )}
       {result && (
         <Card>
-          <p
-            className={
-              view === "farmer"
-                ? "text-2xl font-semibold"
-                : "text-xl font-semibold"
-            }
-          >
-            {headline.replace(/\*\*/g, "")}
-          </p>
+          <div className="flex items-start justify-between gap-3">
+            <p
+              className={
+                view === "farmer"
+                  ? "text-2xl font-semibold"
+                  : "text-xl font-semibold"
+              }
+            >
+              {headline.replace(/\*\*/g, "")}
+            </p>
+            <div className="flex shrink-0 gap-2">
+              <SpeakButton text={result.answer} lang={lang} />
+              <ShareButton question={question} answer={result.answer} />
+            </div>
+          </div>
           {rest.join("\n").trim() && (
             <div
               className={`answer mt-3 leading-relaxed ${view === "farmer" ? "text-base" : "text-sm"}`}
@@ -368,6 +537,7 @@ export function AskPanel({
         </div>
       </header>
 
+      {view === "farmer" && <div id="argus-board" />}
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-4">
           {/* The agent comes first in both views; the live feed sits under the answer. */}
@@ -435,8 +605,8 @@ export function AskPanel({
               </ol>
               <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
-                All from the live sensors on your farms. Switch to Scientist to
-                see the raw numbers.
+                From the live sensors on your farms and the public weather
+                forecast. Switch to Scientist to see the raw numbers.
               </p>
             </>
           )}
@@ -465,7 +635,7 @@ export function AskPanel({
                 <p className="mt-1 text-muted-foreground">
                   {c.error
                     ? `Failed: ${c.error}`
-                    : `${c.rows} rows from ${c.source === "connector" ? "the Connector" : "sample data"}`}
+                    : `${c.rows} rows from ${c.source === "connector" ? "the Connector" : c.source === "open-meteo" ? "Open-Meteo (public weather)" : "sample data"}`}
                 </p>
                 {c.preview.length > 0 && (
                   <details className="mt-2">

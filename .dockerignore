@@ -5,3 +5,5 @@ node_modules
 !.env.example
 docs
 chart
+.sync*
+*.tar

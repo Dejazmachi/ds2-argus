@@ -6,8 +6,8 @@ export const product = {
   persona: "A farmer or agronomist in the Greek DS2 pilot.",
   examples: {
     farmer: [
-      "Should I water field DG10.1 today?",
-      "Which of my fields needs water soonest?",
+      "Should I water my fields today?",
+      "Which field needs water first?",
       "Is any sensor on my farm broken?",
     ],
     scientist: [
