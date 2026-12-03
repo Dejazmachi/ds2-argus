@@ -97,7 +97,7 @@ export function qualityIssues(dataset: Dataset, rows: Row[]): Issue[] {
       // Zero is a normal repeat (no rain), so only other repeated values count as stuck.
       const tail = values.slice(-6).map(Number);
       const colMax = dataset.fields.find((f) => f.name === col)?.max;
-      if (tail.length === 6 && tail[0] !== 0 && (colMax === undefined || tail[0] < colMax) && !impossible(dataset.fields.find((f) => f.name === col), tail[0]) && tail.every((v) => Number.isFinite(v) && v === tail[0])) {
+      if (!seasonal(dataset) && tail.length === 6 && tail[0] !== 0 && (colMax === undefined || tail[0] < colMax) && !impossible(dataset.fields.find((f) => f.name === col), tail[0]) && tail.every((v) => Number.isFinite(v) && v === tail[0])) {
         issues.push({ kind: "flat", where, column: col, value: tail[0], detail: `${colName(dataset, col)} has read exactly ${round(tail[0])} six times in a row. The sensor may be stuck.` });
       }
     }
@@ -144,13 +144,15 @@ export function limitIssues(dataset: Dataset, rows: Row[]): Issue[] {
 export function dailySeries(dataset: Dataset, rows: Row[], column: string, byGroup = true): Series[] {
   const t = dataset.timeField;
   const sets: [string, Row[]][] = byGroup && dataset.groupField ? groups(rows, dataset) : [["all", rows]];
+  const yearly = seasonal(dataset);
   return sets.map(([group, groupRows]) => {
     const byDay = new Map<string, number[]>();
     const field = dataset.fields.find((f) => f.name === column);
     for (const r of groupRows) {
       const v = Number(r[column]);
       if (!usable(field, v)) continue;
-      const d = String(r[t]).slice(5, 10);
+      // Seasonal data gets one point per year, everything else one point per day.
+      const d = yearly ? String(r[t]).slice(0, 4) : String(r[t]).slice(5, 10);
       byDay.set(d, [...(byDay.get(d) ?? []), v]);
     }
     const points = [...byDay.entries()]
@@ -170,6 +172,11 @@ function impossible(field: Field | undefined, v: number) {
 /** A real reading: a number, not off the scale, not impossible. */
 function usable(field: Field | undefined, v: number) {
   return Number.isFinite(v) && (field?.max === undefined || v < field.max) && !impossible(field, v);
+}
+
+/** One row per field and season, so repeats are normal and charts go by year. */
+function seasonal(dataset: Dataset) {
+  return (dataset.cadenceHours ?? 24) > 24 * 300;
 }
 
 function ago(hours: number) {

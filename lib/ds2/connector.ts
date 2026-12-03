@@ -24,7 +24,11 @@ type Style = "page" | "offset" | "none";
 type Source = { field?: string; region?: string; soilSensor?: string; weatherSensor?: string };
 
 /** What we learned about each live dataset's API from its first response. */
-const apiInfo = new Map<string, { style: Style; pageSize: number; sources: Map<string, Source> }>();
+const apiInfo = new Map<string, { style: Style; pageSize: number }>();
+/** Field names, regions and sensors by DS2 field id, learned from any Greek dataset and shared by all of them. */
+const fieldInfo = new Map<string, Source>();
+/** Read every page when a dataset is this small (for example 1,584 irrigation seasons). */
+const READ_ALL_PAGES = 20;
 
 export function connectorMode(): "connector" | "sample" {
   return liveIds().length ? "connector" : "sample";
@@ -78,14 +82,14 @@ async function describeLive(id: string): Promise<Dataset> {
 
   const timeField =
     keys.find((k) => /^(time|timestamp|date|datetime)$/i.test(k)) ??
-    keys.find((k) => /time|date/i.test(k) && items.some((r) => Number.isFinite(Date.parse(String(r[k]))))) ??
+    keys.find((k) => /time|date|start/i.test(k) && items.some((r) => Number.isFinite(Date.parse(String(r[k]))))) ??
     "time";
   const groupField =
     (known?.groupField && keys.includes(known.groupField) ? known.groupField : undefined) ??
     keys.find((k) => k === "field") ??
-    keys.find((k) => /^(entity_id|station|station_id|stationName|sensor_id|field_id|device_id|location)$/i.test(k));
+    keys.find((k) => /^(entity_id|station|station_id|stationName|sensor_id|field_id|fieldId|device_id|location)$/i.test(k));
 
-  const idLike = new Set([timeField, groupField, "field_id", "entity_id", "region", "soil_sensor", "weather_sensor"]);
+  const idLike = new Set([timeField, groupField, "field_id", "fieldId", "fieldUuid", "entity_id", "region", "soil_sensor", "weather_sensor", "year"]);
   const fields: Field[] = keys.map((name) => {
     const info = knownColumn(name);
     const numeric = !idLike.has(name) && items.some((r) => typeof r[name] === "number");
@@ -119,7 +123,8 @@ async function describeLive(id: string): Promise<Dataset> {
     groupField,
     normal: env(id, "NOTES") ?? known?.normal,
     limits,
-    cadenceHours: first.intervalHours ?? known?.cadenceHours ?? 24,
+    // Seasonal data (one row per field and year) is "stale" only after a missed year.
+    cadenceHours: first.intervalHours ?? known?.cadenceHours ?? (keys.includes("year") ? 24 * 366 : 24),
   };
 }
 
@@ -153,9 +158,10 @@ async function fetchLive(dataset: Dataset, { from, to }: Query): Promise<Row[]> 
 
   const size = info.pageSize || first.items.length;
   const pageCount = Math.ceil(first.total / size);
-  const wanted = Array.from({ length: Math.min(MAX_PAGES, pageCount) }, (_, i) => pageCount - 1 - i).filter((p) => p > 0);
+  const pages = pageCount <= READ_ALL_PAGES ? pageCount : MAX_PAGES;
+  const wanted = Array.from({ length: Math.min(pages, pageCount) }, (_, i) => pageCount - 1 - i).filter((p) => p > 0);
   const rest = await Promise.all(wanted.map((p) => fetchPage(dataset.id, { from, to, pageIndex: p })));
-  return [...(wanted.length < MAX_PAGES ? first.items : []), ...rest.flatMap((r) => r.items)];
+  return [...(wanted.length < pages ? first.items : []), ...rest.flatMap((r) => r.items)];
 }
 
 type Page = { items: Row[]; total?: number; notes: string[]; intervalHours?: number };
@@ -198,16 +204,15 @@ async function fetchPage(id: string, opts: { from?: string; to?: string; pageInd
   if (!info) {
     const style: Style = "nextOffset" in meta || "offset" in meta ? "offset" : "page" in meta || "pageSize" in meta ? "page" : "none";
     const pageSize = Number(meta.limit ?? meta.pageSize ?? 0) || 200;
-    apiInfo.set(id, { style, pageSize, sources: new Map() });
+    apiInfo.set(id, { style, pageSize });
   }
-  const sources = apiInfo.get(id)!.sources;
-  learnSources(meta, sources);
+  learnSources(meta, fieldInfo);
 
   // Fields named like "O1.2DEMO" are the provider's demo fields, not real farms.
   const items = extractItems(body)
-    .map((r) => enrich(flatten(r), sources))
+    .map((r) => derive(enrich(flatten(r), fieldInfo)))
     .filter((r) => !/demo/i.test(String(r.field ?? "")));
-  const total = typeof meta.total === "number" ? meta.total : undefined;
+  const total = Number.isFinite(Number(meta.total)) && meta.total !== null && meta.total !== "" ? Number(meta.total) : undefined;
   const notes = ["sharedSources", "missingValues", "units"].flatMap((k) => (typeof meta[k] === "string" ? [String(meta[k]) + "."] : []));
   const interval = typeof meta.interval === "string" ? meta.interval.match(/^(\d+)\s*([hd])$/) : null;
   const intervalHours = interval ? Number(interval[1]) * (interval[2] === "d" ? 24 : 1) : undefined;
@@ -232,15 +237,32 @@ function learnSources(meta: Record<string, unknown>, sources: Map<string, Source
 }
 
 function enrich(row: Row, sources: Map<string, Source>): Row {
-  const s = typeof row.field_id === "string" ? sources.get(row.field_id) : undefined;
-  if (!s) return row;
+  const id = row.field_id ?? row.fieldId;
+  const s = typeof id === "string" ? sources.get(id) : undefined;
+  const named: Row = row.fieldUuid ? { field: row.fieldUuid } : {};
+  if (!s) return { ...row, ...named };
   return {
     ...row,
-    field: s.field ?? String(row.field_id),
+    field: s.field ?? row.fieldUuid ?? String(id),
     region: s.region ?? null,
-    ...(s.soilSensor ? { soil_sensor: s.soilSensor } : {}),
-    ...(s.weatherSensor ? { weather_sensor: s.weatherSensor } : {}),
+    // Only sensor readings (keyed by field_id) carry the shared sensor; seasonal records don't.
+    ...(row.field_id && s.soilSensor ? { soil_sensor: s.soilSensor } : {}),
+    ...(row.field_id && s.weatherSensor ? { weather_sensor: s.weatherSensor } : {}),
   };
+}
+
+/** Irrigation in mm (1 m³ on 1 stremma = 1 mm), so it compares directly with rain and the crop's water need. */
+function derive(row: Row): Row {
+  const volume = Number(row["seasonalTotals.volumeM3"]);
+  const area = Number(row.areaStremma);
+  if (!Number.isFinite(volume) || row["seasonalTotals.volumeM3"] === null) return row;
+  const mm = Number.isFinite(area) && area > 0 ? Math.round((volume / area) * 10) / 10 : null;
+  // Water the crop got (useful rain + irrigation that reached it) as a share of what it needed.
+  const need = Number(row["seasonalTotals.etcMm"]);
+  const rain = Number(row["seasonalTotals.effectiveRainMm"]) || 0;
+  const eff = Number(row.efficiency) || 1;
+  const met = mm !== null && need > 0 ? Math.round(((rain + mm * eff) / need) * 100) : null;
+  return { ...row, irrigation_mm: mm, water_met_pct: met };
 }
 
 function deviceKey(v: unknown) {
@@ -267,7 +289,15 @@ function extractItems(body: unknown): Record<string, unknown>[] {
 function flatten(record: Record<string, unknown>): Row {
   const row: Row = {};
   for (const [k, v] of Object.entries(record ?? {})) {
-    if (v && typeof v === "object" && !Array.isArray(v)) {
+    if (Array.isArray(v) && v.some((x) => x && typeof x === "object")) {
+      // A list of events (for example irrigation events) becomes a count and the first and last dates.
+      const dates = v.map((x) => (x as Record<string, unknown>)?.date).filter((d): d is string => typeof d === "string").sort();
+      row[`${k}.count`] = v.length;
+      if (dates.length) {
+        row[`${k}.first`] = dates[0];
+        row[`${k}.last`] = dates[dates.length - 1];
+      }
+    } else if (v && typeof v === "object" && !Array.isArray(v)) {
       const hoist = /^(measurements|values|readings|properties)$/i.test(k);
       for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) row[hoist ? k2 : `${k}.${k2}`] = scalar(v2);
     } else {
