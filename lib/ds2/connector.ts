@@ -92,6 +92,7 @@ async function describeLive(id: string): Promise<Dataset> {
     return {
       name,
       label: info?.label,
+      max: info?.max,
       numeric,
       unit: known?.fields.find((f) => f.name === name)?.unit ?? info?.unit,
       description: info?.description,
@@ -201,7 +202,10 @@ async function fetchPage(id: string, opts: { from?: string; to?: string; pageInd
   const sources = apiInfo.get(id)!.sources;
   learnSources(meta, sources);
 
-  const items = extractItems(body).map((r) => enrich(flatten(r), sources));
+  // Fields named like "O1.2DEMO" are the provider's demo fields, not real farms.
+  const items = extractItems(body)
+    .map((r) => enrich(flatten(r), sources))
+    .filter((r) => !/demo/i.test(String(r.field ?? "")));
   const total = typeof meta.total === "number" ? meta.total : undefined;
   const notes = ["sharedSources", "missingValues", "units"].flatMap((k) => (typeof meta[k] === "string" ? [String(meta[k]) + "."] : []));
   const interval = typeof meta.interval === "string" ? meta.interval.match(/^(\d+)\s*([hd])$/) : null;
