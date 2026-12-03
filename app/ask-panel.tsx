@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Sprout,
   TriangleAlert,
+  Volume2,
+  Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -98,6 +100,46 @@ type Result = {
   mode: string;
   source: string;
 };
+
+const VOICE_LANG: Record<string, string> = { en: "en-GB", el: "el-GR", sl: "sl-SI", ro: "ro-RO" };
+
+/** Reads the answer aloud with the browser's own voice, for farmers out in the field. */
+function SpeakButton({ text, lang }: { text: string; lang: string }) {
+  const [speaking, setSpeaking] = useState(false);
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  function toggle() {
+    const synth = window.speechSynthesis;
+    if (speaking) {
+      synth.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const plain = text
+      .replace(/\|/g, " ")
+      .replace(/[*_#`>-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const u = new SpeechSynthesisUtterance(plain);
+    u.lang = VOICE_LANG[lang] ?? "en-GB";
+    const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith(u.lang.slice(0, 2)));
+    if (voice) u.voice = voice;
+    u.onend = () => setSpeaking(false);
+    u.onerror = () => setSpeaking(false);
+    synth.cancel();
+    synth.speak(u);
+    setSpeaking(true);
+  }
+  return (
+    <button
+      onClick={toggle}
+      className="flex shrink-0 items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm hover:bg-muted"
+      aria-label={speaking ? "Stop reading" : "Read the answer aloud"}
+    >
+      {speaking ? <Square className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
+      {speaking ? "Stop" : "Listen"}
+    </button>
+  );
+}
 
 export function AskPanel({
   examples,
@@ -286,15 +328,18 @@ export function AskPanel({
       )}
       {result && (
         <Card>
-          <p
-            className={
-              view === "farmer"
-                ? "text-2xl font-semibold"
-                : "text-xl font-semibold"
-            }
-          >
-            {headline.replace(/\*\*/g, "")}
-          </p>
+          <div className="flex items-start justify-between gap-3">
+            <p
+              className={
+                view === "farmer"
+                  ? "text-2xl font-semibold"
+                  : "text-xl font-semibold"
+              }
+            >
+              {headline.replace(/\*\*/g, "")}
+            </p>
+            <SpeakButton text={result.answer} lang={lang} />
+          </div>
           {rest.join("\n").trim() && (
             <div
               className={`answer mt-3 leading-relaxed ${view === "farmer" ? "text-base" : "text-sm"}`}

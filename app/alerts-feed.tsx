@@ -8,6 +8,7 @@ import { Loading } from "@/components/loading";
 import type { Feed } from "@/lib/agent/alerts";
 import { LiveStrip, RainOutlook, RegionMap, WateringWatch } from "./live-panel";
 import { FieldsGlance } from "./fields-glance";
+import { TodayPlan } from "./today-plan";
 
 const REFRESH_MS = 60_000;
 
@@ -98,6 +99,16 @@ export function AlertsFeed({
             refreshing={busy}
             simple={view === "farmer"}
           />
+          {view === "farmer" && (
+            <TodayPlan
+              levels={(feed.levels ?? []).filter(
+                (l) => !area || l.region === area,
+              )}
+              rain={feed.rain ?? []}
+              onAsk={onAsk}
+              disabled={disabled}
+            />
+          )}
           {view === "farmer" && (
             <RegionMap
               regions={feed.regions ?? []}

@@ -139,6 +139,17 @@ export function watchSensors(
 
   watch.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
 
+  // Colour the map from the same per-sensor readings as the gauges and today's plan, so they agree.
+  for (const r of regions.values()) r.dry = r.ok = r.offscale = 0;
+  for (const l of levels.values()) {
+    const r = l.region ? regions.get(l.region) : undefined;
+    if (!r) continue;
+    const n = 1 + l.sharedWith;
+    if (l.value === null) r.offscale += n;
+    else if (l.value > watched.limit) r.dry += n;
+    else r.ok += n;
+  }
+
   return {
     live: { dataset: dataset.name, fields: byPlace.size, sensors: sensors.size, reporting: reporting.size, newest: new Date(newest).toISOString() },
     watch: watch.slice(0, 6),
