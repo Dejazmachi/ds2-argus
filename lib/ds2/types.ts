@@ -10,6 +10,8 @@ export type Field = {
   description?: string;
   /** The sensor's ceiling. Readings at or above it mean "off the scale", not a real value. */
   max?: number;
+  /** Values outside this range can't be real (for example wind direction above 360°). */
+  valid?: [number, number];
 };
 
 export type Dataset = {
