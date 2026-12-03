@@ -69,7 +69,9 @@ docker run --rm -p 3000:3000 --env-file .env.local argus
 
 `<ID>` is the id in capitals with dashes as underscores: `gr-soil` becomes `DS2_GR_SOIL_URL`.
 
-Argus reads the first page of each offer to learn its fields, then pages from the newest records. It handles `{ page, pageSize, total, items }` responses and the `fromTime` / `toTime` filters. Some pilot data is historical, so "stale" means a sensor stopped while others in the same dataset kept reporting.
+Argus reads the first page of each offer to learn its fields, then pages from the newest records. It handles both paging styles seen in DS2: `{ page, pageSize, total, items }` with `fromTime` / `toTime`, and `{ data, meta: { total, limit, offset } }` with `start` / `end` (the Greek soil and weather offer, whose readings sit under `measurements` and whose fields are named in `meta.sources`). Known sensor columns get plain names, units and limits from `lib/ds2/known-columns.ts`, for example WATERMARK becomes "soil dryness" with an alert above 60 centibars.
+
+To check what an offer accepts: `node --env-file=.env.local scripts/probe-ds2.mjs gr-soil` (prints no tokens). Some pilot data is historical, so "stale" means a sensor stopped while others in the same dataset kept reporting.
 
 Keys and tokens never go in the repo, the Helm values, or GitHub issues.
 

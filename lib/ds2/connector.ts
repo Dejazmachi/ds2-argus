@@ -2,19 +2,29 @@
 //
 // How DS2 data access works (github.com/ds2-eu/HackathonDS2, localcatalog guide): in the DS2 Portal,
 // Local Catalog > Consumer > My Acquired Assets > Request Access > Transfer with Saved Agreement >
-// Fetch Data gives one Endpoint URL and one Authorization token per data offer. A GET to the endpoint
-// with "Authorization: <token>" returns JSON. Some endpoints are paged: { page, pageSize, total, items }
-// and accept page, pageSize, fromTime and toTime.
+// Fetch Data gives one public Endpoint and one Access token per data offer. A GET to the endpoint with
+// "Authorization: <token>" returns JSON.
+//
+// Two paging styles are seen in the wild, and both are handled:
+// - page style: { page, pageSize, total, items } with page, pageSize, fromTime, toTime
+// - offset style (Greek soil and weather): { data, meta: { total, limit, offset, nextOffset, sources } }
+//   with limit, offset, start, end
 //
 // Live mode: DS2_DATASETS lists our ids (for example "gr-soil,si-air"), and each id has
 // DS2_<ID>_URL and DS2_<ID>_TOKEN (optional: _NAME, _PILOT, _NOTES). With DS2_DATASETS empty the app
 // runs on lib/ds2/samples.ts, so the screen always works.
+import { knownColumn } from "./known-columns";
 import { sampleDatasets, sampleRows } from "./samples";
 import type { Dataset, Field, Limit, Query, Row } from "./types";
 
-const PAGE_SIZE = 200;
 const MAX_PAGES = 5;
 const CATALOG_TTL_MS = 10 * 60_000;
+
+type Style = "page" | "offset" | "none";
+type Source = { field?: string; region?: string };
+
+/** What we learned about each live dataset's API from its first response. */
+const apiInfo = new Map<string, { style: Style; pageSize: number; sources: Map<string, Source> }>();
 
 export function connectorMode(): "connector" | "sample" {
   return liveIds().length ? "connector" : "sample";
@@ -49,41 +59,65 @@ export async function listDatasets(): Promise<Dataset[]> {
       }
     }),
   );
-  catalog = { at: Date.now(), datasets };
+  // Only cache a catalogue where every dataset answered, so a bad token is retried on the next request.
+  if (datasets.every((d) => d.fields.length)) catalog = { at: Date.now(), datasets };
   return datasets;
 }
 
-/** Build a dataset card from the first page: field names, which ones are numbers, the time column. */
+/** Build a dataset card from the first response: fields, which are numbers, the time and place columns. */
 async function describeLive(id: string): Promise<Dataset> {
-  const known = sampleDatasets.find((d) => d.id === id);
-  const { items, total } = await fetchPage(id, { page: 1, pageSize: 50 });
+  const first = await fetchPage(id, {});
+  const items = first.items;
   if (!items.length) throw new Error("The endpoint returned no records.");
 
   const keys = [...new Set(items.flatMap((r) => Object.keys(r)))];
+  // A sample card is only reused when the live data really has (most of) its columns.
+  const sample = sampleDatasets.find((d) => d.id === id);
+  const sampleCols = sample?.fields.map((f) => f.name).filter((n) => n !== sample.timeField) ?? [];
+  const known = sample && sampleCols.filter((c) => keys.includes(c)).length >= sampleCols.length / 2 ? sample : undefined;
+
   const timeField =
     keys.find((k) => /^(time|timestamp|date|datetime)$/i.test(k)) ??
     keys.find((k) => /time|date/i.test(k) && items.some((r) => Number.isFinite(Date.parse(String(r[k]))))) ??
     "time";
-  const groupField = keys.find((k) => /^(entity_id|station|station_id|sensor_id|field_id|device_id|location|stationName)$/i.test(k));
+  const groupField =
+    (known?.groupField && keys.includes(known.groupField) ? known.groupField : undefined) ??
+    keys.find((k) => k === "field") ??
+    keys.find((k) => /^(entity_id|station|station_id|stationName|sensor_id|field_id|device_id|location)$/i.test(k));
 
+  const idLike = new Set([timeField, groupField, "field_id", "entity_id", "region"]);
   const fields: Field[] = keys.map((name) => {
-    const numeric = name !== timeField && name !== groupField && items.some((r) => typeof r[name] === "number");
-    return { name, numeric, unit: known?.fields.find((f) => f.name === name)?.unit ?? KNOWN_UNITS[name.toLowerCase()] };
+    const info = knownColumn(name);
+    const numeric = !idLike.has(name) && items.some((r) => typeof r[name] === "number");
+    return {
+      name,
+      label: info?.label,
+      numeric,
+      unit: known?.fields.find((f) => f.name === name)?.unit ?? info?.unit,
+      description: info?.description,
+    };
   });
 
+  const limits: Limit[] = [
+    ...(known?.limits ?? []),
+    ...fields.flatMap((f) => {
+      const l = knownColumn(f.name)?.limit;
+      return l && f.numeric ? [{ column: f.name, ...l }] : [];
+    }),
+  ].filter((l, i, all) => keys.includes(l.column) && all.findIndex((x) => x.column === l.column) === i);
+
+  const notes = first.notes.length ? ` Notes from the provider: ${first.notes.join(" ")}` : "";
   return {
     id,
     name: env(id, "NAME") ?? known?.name ?? id,
-    pilot: env(id, "PILOT") ?? known?.pilot ?? "Unknown",
-    description: `${known?.description ?? "Live DS2 data offer."}${total ? ` ${total} records in total.` : ""}`,
+    pilot: env(id, "PILOT") ?? known?.pilot ?? sample?.pilot ?? "Unknown",
+    description: `${known?.description ?? "Live DS2 data offer."}${first.total ? ` ${first.total} records in this window.` : ""}${notes}`,
     timeField,
     fields,
-    groupField: known?.groupField && keys.includes(known.groupField) ? known.groupField : groupField,
+    groupField,
     normal: env(id, "NOTES") ?? known?.normal,
-    limits: [...(known?.limits ?? []), ...knownLimits(fields)].filter(
-      (l, i, all) => keys.includes(l.column) && all.findIndex((x) => x.column === l.column) === i,
-    ),
-    cadenceHours: known?.cadenceHours ?? 24,
+    limits,
+    cadenceHours: first.intervalHours ?? known?.cadenceHours ?? 24,
   };
 }
 
@@ -98,65 +132,101 @@ function placeholder(id: string, err: unknown): Dataset {
   };
 }
 
-// Units and limits for common air-quality columns, so live data gets context without hand-written cards.
-const KNOWN_UNITS: Record<string, string> = { pm1: "µg/m³", pm10: "µg/m³", pm25: "µg/m³", o3: "µg/m³", no2: "µg/m³" };
-
-function knownLimits(fields: Field[]): Limit[] {
-  const names = fields.map((f) => f.name.toLowerCase());
-  return names.includes("pm10") ? [{ column: "pm10", above: 50, meaning: "above the EU daily limit of 50 µg/m³" }] : [];
-}
-
 // ---------- rows ----------
 
 export async function getRows(datasetId: string, query: Query = {}): Promise<Row[]> {
   const dataset = (await listDatasets()).find((d) => d.id === datasetId);
   if (!dataset) throw new Error(`Unknown dataset "${datasetId}"`);
+  if (!dataset.fields.length) throw new Error(dataset.description);
 
   const raw = connectorMode() === "connector" ? await fetchLive(dataset, query) : sampleRows(datasetId);
   return applyQuery(raw, dataset, query);
 }
 
-/**
- * With a time window: pass it to the endpoint and read up to MAX_PAGES pages.
- * Without one: read the last pages, because paged endpoints start with the oldest records.
- */
+/** Reads the newest MAX_PAGES pages (in the time window, when one is given). */
 async function fetchLive(dataset: Dataset, { from, to }: Query): Promise<Row[]> {
-  const first = await fetchPage(dataset.id, { page: 1, pageSize: PAGE_SIZE, fromTime: from, toTime: to });
-  if (!first.total || first.total <= first.items.length) return first.items;
+  const first = await fetchPage(dataset.id, { from, to });
+  const info = apiInfo.get(dataset.id);
+  if (!info || info.style === "none" || !first.total || first.total <= first.items.length) return first.items;
 
-  const lastPage = Math.ceil(first.total / PAGE_SIZE);
-  const pages = from || to
-    ? range(2, Math.min(lastPage, MAX_PAGES))
-    : range(Math.max(2, lastPage - MAX_PAGES + 2), lastPage);
-  const rest = await Promise.all(
-    pages.map((page) => fetchPage(dataset.id, { page, pageSize: PAGE_SIZE, fromTime: from, toTime: to })),
-  );
-  const rows = from || to ? [first, ...rest] : rest.length ? rest : [first];
-  return rows.flatMap((p) => p.items);
+  const size = info.pageSize || first.items.length;
+  const pageCount = Math.ceil(first.total / size);
+  const wanted = Array.from({ length: Math.min(MAX_PAGES, pageCount) }, (_, i) => pageCount - 1 - i).filter((p) => p > 0);
+  const rest = await Promise.all(wanted.map((p) => fetchPage(dataset.id, { from, to, pageIndex: p })));
+  return [...(wanted.length < MAX_PAGES ? first.items : []), ...rest.flatMap((r) => r.items)];
 }
 
-type Page = { items: Row[]; total?: number };
+type Page = { items: Row[]; total?: number; notes: string[]; intervalHours?: number };
 
-async function fetchPage(id: string, params: Record<string, string | number | undefined>): Promise<Page> {
+async function fetchPage(id: string, opts: { from?: string; to?: string; pageIndex?: number }): Promise<Page> {
   const url = env(id, "URL");
   const token = env(id, "TOKEN");
   if (!url) throw new Error(`Missing DS2_${id.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_URL`);
 
+  const info = apiInfo.get(id);
   const u = new URL(url);
-  for (const [k, v] of Object.entries(params)) if (v !== undefined) u.searchParams.set(k, String(v));
+  const set = (k: string, v: string | number | undefined) => v !== undefined && u.searchParams.set(k, String(v));
+  if (info?.style === "offset") {
+    set("limit", info.pageSize);
+    set("offset", opts.pageIndex ? opts.pageIndex * info.pageSize : undefined);
+    set("start", opts.from);
+    set("end", opts.to);
+  } else if (info?.style === "page") {
+    set("pageSize", info.pageSize);
+    set("page", (opts.pageIndex ?? 0) + 1);
+    set("fromTime", opts.from);
+    set("toTime", opts.to);
+  }
 
   const res = await fetch(u, {
     headers: { Accept: "application/json", ...(token ? { Authorization: token } : {}) },
     cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(25_000),
   });
   if (res.status === 401 || res.status === 403) {
-    throw new Error(`The Connector refused the token for ${id} (${res.status}). Fetch Data again in the Local Catalog for a fresh token.`);
+    throw new Error(`The Connector refused the token for ${id} (${res.status}). Run Fetch Data again in the Local Catalog for a fresh token.`);
   }
   if (!res.ok) throw new Error(`The Connector returned ${res.status} for ${id}.`);
 
-  const body = await res.json();
-  return { items: extractItems(body).map(flatten), total: typeof body?.total === "number" ? body.total : undefined };
+  const body = (await res.json()) as Record<string, unknown> | unknown[];
+  const obj = (Array.isArray(body) ? {} : body) as Record<string, unknown>;
+  const meta = (obj.meta && typeof obj.meta === "object" ? obj.meta : obj) as Record<string, unknown>;
+
+  // Learn the paging style once, from the first response.
+  if (!info) {
+    const style: Style = "nextOffset" in meta || "offset" in meta ? "offset" : "page" in meta || "pageSize" in meta ? "page" : "none";
+    const pageSize = Number(meta.limit ?? meta.pageSize ?? 0) || 200;
+    apiInfo.set(id, { style, pageSize, sources: new Map() });
+  }
+  const sources = apiInfo.get(id)!.sources;
+  learnSources(meta, sources);
+
+  const items = extractItems(body).map((r) => enrich(flatten(r), sources));
+  const total = typeof meta.total === "number" ? meta.total : undefined;
+  const notes = ["sharedSources", "missingValues", "units"].flatMap((k) => (typeof meta[k] === "string" ? [String(meta[k]) + "."] : []));
+  const interval = typeof meta.interval === "string" ? meta.interval.match(/^(\d+)\s*([hd])$/) : null;
+  const intervalHours = interval ? Number(interval[1]) * (interval[2] === "d" ? 24 : 1) : undefined;
+  return { items, total, notes, intervalHours };
+}
+
+/** Greek sensor data lists each field's readable name and prefecture in meta.sources. */
+function learnSources(meta: Record<string, unknown>, sources: Map<string, Source>) {
+  if (!Array.isArray(meta.sources)) return;
+  for (const s of meta.sources as Record<string, unknown>[]) {
+    const fieldId = s?.field_id;
+    if (typeof fieldId !== "string") continue;
+    const pref = s.prefecture as { name?: string } | null | undefined;
+    sources.set(fieldId, {
+      field: typeof s.field_uuid === "string" ? s.field_uuid : undefined,
+      region: pref?.name ? titleCase(pref.name.replace(/^N\.\s*/, "")) : undefined,
+    });
+  }
+}
+
+function enrich(row: Row, sources: Map<string, Source>): Row {
+  const s = typeof row.field_id === "string" ? sources.get(row.field_id) : undefined;
+  if (!s) return row;
+  return { ...row, field: s.field ?? String(row.field_id), region: s.region ?? null };
 }
 
 /** Records can be the whole body, or sit under items / data / results / records / rows. */
@@ -174,12 +244,13 @@ function extractItems(body: unknown): Record<string, unknown>[] {
   return [];
 }
 
-/** One level of nesting becomes dotted names (location.lat), so every record is a flat row. */
+/** Readings nested under measurements / values / properties become plain columns; other objects get dotted names. */
 function flatten(record: Record<string, unknown>): Row {
   const row: Row = {};
   for (const [k, v] of Object.entries(record ?? {})) {
     if (v && typeof v === "object" && !Array.isArray(v)) {
-      for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) row[`${k}.${k2}`] = scalar(v2);
+      const hoist = /^(measurements|values|readings|properties)$/i.test(k);
+      for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) row[hoist ? k2 : `${k}.${k2}`] = scalar(v2);
     } else {
       row[k] = scalar(v);
     }
@@ -194,8 +265,8 @@ function scalar(v: unknown): string | number | null {
   return JSON.stringify(v);
 }
 
-function range(a: number, b: number) {
-  return a > b ? [] : Array.from({ length: b - a + 1 }, (_, i) => a + i);
+function titleCase(s: string) {
+  return s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 }
 
 function applyQuery(rows: Row[], dataset: Dataset, { from, to, where, limit = 200 }: Query): Row[] {
@@ -203,7 +274,7 @@ function applyQuery(rows: Row[], dataset: Dataset, { from, to, where, limit = 20
   return rows
     .filter((r) => !from || String(r[t]) >= from)
     .filter((r) => !to || String(r[t]) <= to)
-    .filter((r) => !where || Object.entries(where).every(([k, v]) => String(r[k]) === String(v)))
+    .filter((r) => !where || Object.entries(where).every(([k, v]) => String(r[k]).toLowerCase() === String(v).toLowerCase()))
     .sort((a, b) => String(a[t]).localeCompare(String(b[t])))
     .slice(-limit);
 }

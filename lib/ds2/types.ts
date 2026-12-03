@@ -2,7 +2,7 @@
 
 export type Pilot = "Greece" | "Slovenia" | "Romania" | (string & {});
 
-export type Field = { name: string; unit?: string; numeric?: boolean; description?: string };
+export type Field = { name: string; label?: string; unit?: string; numeric?: boolean; description?: string };
 
 export type Dataset = {
   id: string;

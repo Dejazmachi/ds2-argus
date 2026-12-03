@@ -29,9 +29,15 @@ function groups(rows: Row[], dataset: Dataset): [string, Row[]][] {
   return [...map.entries()];
 }
 
-function label(dataset: Dataset, group: string) {
+function label(dataset: Dataset, group: string, sample?: Row) {
   if (!dataset.groupField || group === "all") return dataset.name;
-  return `${dataset.groupField.replace(/_id$/, "").replace(/_/g, " ")} ${group}`;
+  const region = sample?.region ? ` (${sample.region})` : "";
+  return `${dataset.groupField.replace(/_id$/, "").replace(/_/g, " ")} ${group}${region}`;
+}
+
+/** "soil dryness" instead of WATERMARK, where we know the column. */
+export function colName(dataset: Dataset, column: string) {
+  return dataset.fields.find((f) => f.name === column)?.label ?? column.replace(/_/g, " ");
 }
 
 // "Stale" is judged against the newest reading in the same dataset, not today's date, because some
@@ -50,11 +56,11 @@ export function qualityIssues(dataset: Dataset, rows: Row[]): Issue[] {
   for (const [group, groupRows] of groups(measured, dataset)) {
     const sorted = [...groupRows].sort((a, b) => String(a[t]).localeCompare(String(b[t])));
     const last = sorted[sorted.length - 1];
-    const where = label(dataset, group);
+    const where = label(dataset, group, last);
 
     if (dataset.cadenceHours && dataset.groupField) {
       const ageH = (now - Date.parse(String(last[t]))) / HOUR;
-      if (ageH > dataset.cadenceHours * 2) {
+      if (ageH > Math.max(dataset.cadenceHours * 2, 6)) {
         issues.push({
           kind: "stale",
           where,
@@ -67,7 +73,7 @@ export function qualityIssues(dataset: Dataset, rows: Row[]): Issue[] {
     for (const col of cols) {
       const values = sorted.map((r) => r[col]);
       const missing = values.filter((v) => v === null || v === undefined || v === "").length;
-      if (missing) issues.push({ kind: "missing", where, column: col, detail: `${missing} of ${values.length} ${col} readings are empty.` });
+      if (missing) issues.push({ kind: "missing", where, column: col, detail: `${missing} of ${values.length} ${colName(dataset, col)} readings are empty.` });
 
       for (const r of sorted) {
         const v = Number(r[col]);
@@ -75,14 +81,14 @@ export function qualityIssues(dataset: Dataset, rows: Row[]): Issue[] {
         const unit = dataset.fields.find((f) => f.name === col)?.unit;
         const impossible = (unit !== "°C" && v < 0) || (unit === "%" && v > 100);
         if (impossible) {
-          issues.push({ kind: "impossible", where, column: col, time: String(r[t]), value: v, detail: `${col} of ${v} ${unit ?? ""} on ${String(r[t]).slice(0, 10)} can't be real.`.replace("  ", " ") });
+          issues.push({ kind: "impossible", where, column: col, time: String(r[t]), value: v, detail: `${colName(dataset, col)} of ${v} ${unit ?? ""} on ${String(r[t]).slice(0, 10)} can't be real.`.replace("  ", " ") });
         }
       }
 
       // Zero is a normal repeat (no rain), so only other repeated values count as stuck.
       const tail = values.slice(-6).map(Number);
       if (tail.length === 6 && tail[0] !== 0 && tail.every((v) => Number.isFinite(v) && v === tail[0])) {
-        issues.push({ kind: "flat", where, column: col, value: tail[0], detail: `${col} has read exactly ${tail[0]} six times in a row. The sensor may be stuck.` });
+        issues.push({ kind: "flat", where, column: col, value: tail[0], detail: `${colName(dataset, col)} has read exactly ${tail[0]} six times in a row. The sensor may be stuck.` });
       }
     }
   }
@@ -110,11 +116,11 @@ export function limitIssues(dataset: Dataset, rows: Row[]): Issue[] {
         const unit = dataset.fields.find((f) => f.name === limit.column)?.unit ?? "";
         issues.push({
           kind: "limit",
-          where: label(dataset, group),
+          where: label(dataset, group, last),
           column: limit.column,
           value: v,
           time: String(last[t]),
-          detail: `${limit.column.replace(/_/g, " ")} ${averaged ? "averaged" : "is"} ${v}${unit === "%" ? "%" : ` ${unit}`}${averaged ? " over the last 24 hours" : ""}, ${limit.meaning}.`,
+          detail: `${colName(dataset, limit.column)} ${averaged ? "averaged" : "is"} ${v}${unit === "%" ? "%" : ` ${unit}`}${averaged ? " over the last 24 hours" : ""}, ${limit.meaning}.`,
         });
       }
     }
@@ -138,7 +144,7 @@ export function dailySeries(dataset: Dataset, rows: Row[], column: string, byGro
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, vs]) => ({ name, value: Math.round((vs.reduce((a, b) => a + b, 0) / vs.length) * 10) / 10 }));
     const unit = dataset.fields.find((f) => f.name === column)?.unit;
-    return { label: group === "all" ? dataset.name : label(dataset, group), unit, points };
+    return { label: group === "all" ? dataset.name : label(dataset, group, groupRows[0]), unit, points };
   });
 }
 

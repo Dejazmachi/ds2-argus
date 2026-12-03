@@ -1,7 +1,7 @@
 // The alerts feed shown when the page opens. Plain rules over the same Connector data, no model call,
 // so it is fast, free and always the same for the same data. "Ask Argus" on an alert hands it to the agent.
 import { getRows, listDatasets } from "@/lib/ds2/connector";
-import { limitIssues, qualityIssues, type Issue } from "@/lib/ds2/quality";
+import { colName, limitIssues, qualityIssues, type Issue } from "@/lib/ds2/quality";
 import type { Dataset, Pilot } from "@/lib/ds2/types";
 
 export type Alert = {
@@ -25,7 +25,7 @@ export async function computeAlerts(): Promise<{ alerts: Alert[]; checked: strin
       try {
         const rows = await getRows(d.id, { limit: 10_000 });
         checked.push(d.id);
-        for (const issue of limitIssues(d, rows)) alerts.push(await limitAlert(d, issue, datasets));
+        alerts.push(...(await limitAlerts(d, limitIssues(d, rows), datasets)));
         alerts.push(...collapse(d, qualityIssues(d, rows)));
       } catch {
         failed.push(d.id);
@@ -42,6 +42,33 @@ export async function computeAlerts(): Promise<{ alerts: Alert[]; checked: strin
   return { alerts, checked, failed };
 }
 
+/** Up to 3 places get their own alert; more than that become one alert that names the worst five. */
+async function limitAlerts(d: Dataset, issues: Issue[], all: Dataset[]): Promise<Alert[]> {
+  const byColumn = new Map<string, Issue[]>();
+  for (const i of issues) byColumn.set(i.column ?? "", [...(byColumn.get(i.column ?? "") ?? []), i]);
+  const out: Alert[] = [];
+  for (const [column, list] of byColumn) {
+    if (list.length <= 3) {
+      for (const i of list) out.push(await limitAlert(d, i, all));
+      continue;
+    }
+    const limit = d.limits?.find((l) => l.column === column);
+    const worst = [...list].sort((a, b) => (limit?.below !== undefined ? Number(a.value) - Number(b.value) : Number(b.value) - Number(a.value)));
+    const unit = d.fields.find((f) => f.name === column)?.unit ?? "";
+    const top = worst.slice(0, 5).map((i) => `${i.where} ${i.value}${unit === "%" ? "%" : ` ${unit}`}`);
+    out.push({
+      level: "warning",
+      title: `${list.length} places: ${colName(d, column)}, ${limit?.meaning ?? "past its limit"}`,
+      why: `Worst first: ${top.join(", ")}${list.length > 5 ? `, and ${list.length - 5} more` : ""}.`,
+      dataset: d.id,
+      datasetName: d.name,
+      pilot: d.pilot,
+      ask: `Which places in ${d.name} need attention for ${colName(d, column)} right now, and why?`,
+    });
+  }
+  return out;
+}
+
 async function limitAlert(d: Dataset, issue: Issue, all: Dataset[]): Promise<Alert> {
   let why = cap(issue.detail);
   const unit = d.fields.find((f) => f.name === issue.column)?.unit ?? "";
@@ -54,12 +81,12 @@ async function limitAlert(d: Dataset, issue: Issue, all: Dataset[]): Promise<Ale
   }
   return {
     level: "warning",
-    title: `${cap(issue.where ?? d.name)}: ${issue.column?.replace(/_/g, " ")} ${issue.value}${unit === "%" ? "%" : ` ${unit}`}`,
+    title: `${cap(issue.where ?? d.name)}: ${colName(d, issue.column ?? "")} ${issue.value}${unit === "%" ? "%" : ` ${unit}`}`,
     why,
     dataset: d.id,
     datasetName: d.name,
     pilot: d.pilot,
-    ask: `What should I do about ${issue.where ?? d.name} (${issue.column?.replace(/_/g, " ")})?`,
+    ask: `What should I do about ${issue.where ?? d.name} (${colName(d, issue.column ?? "")})?`,
   };
 }
 
