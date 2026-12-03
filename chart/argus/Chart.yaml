@@ -1,6 +1,6 @@
 apiVersion: v2
 name: argus
-description: Argus, an AI agent that explains DS2 pilot data. One container, port 3000.
+description: Argus, an AI agent that explains Greek farm data from the DS2 pilots. One container, port 3000.
 
 # A chart can be either an 'application' or a 'library' chart.
 #
