@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
 import {
   CloudRain,
   Droplets,
@@ -7,12 +9,53 @@ import {
   Thermometer,
   Wrench,
   CheckCircle2,
+  Check,
+  ShieldCheck,
 } from "lucide-react";
 import type { Level } from "@/lib/agent/watch";
 import type { Forecast } from "@/lib/weather";
 
-// Soil this dry (centibars) means "water soon" on the Watermark scale; the same line as the gauges.
-const DRY = 60;
+// When to say "water": the farmer picks. Normal (60 cb) is the Watermark "water soon" line, the same as the gauges.
+const TIMING = [
+  {
+    key: "early",
+    label: "Early",
+    hint: "Water while the soil is still a bit moist",
+    at: 45,
+  },
+  {
+    key: "normal",
+    label: "Normal",
+    hint: "Water when the soil gets dry",
+    at: 60,
+  },
+  {
+    key: "late",
+    label: "Save water",
+    hint: "Wait until the soil is very dry",
+    at: 80,
+  },
+] as const;
+
+/** A setting kept in this browser only. Works without storage (private mode, previews). */
+function useStored<T>(key: string, init: T): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(init);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) setValue(JSON.parse(raw));
+    } catch {}
+  }, [key]);
+  return [
+    value,
+    (v: T) => {
+      setValue(v);
+      try {
+        localStorage.setItem(key, JSON.stringify(v));
+      } catch {}
+    },
+  ];
+}
 // Rain this heavy (mm) within two days is enough to wait.
 const ENOUGH_RAIN = 5;
 
@@ -99,7 +142,13 @@ export function TodayPlan({
   onAsk: (q: string) => void;
   disabled?: boolean;
 }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [timing, setTiming] = useStored<string>("argus.timing", "normal");
+  const [useWeather, setUseWeather] = useStored<boolean>("argus.weather", true);
+  const [done, setDone] = useStored<string[]>(`argus.done.${today}`, []);
   if (!levels.length) return null;
+  const DRY = TIMING.find((t) => t.key === timing)?.at ?? 60;
+  if (!useWeather) rain = [];
   const dry = [...levels]
     .filter((l) => l.value !== null && l.value >= DRY)
     .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
@@ -165,6 +214,44 @@ export function TodayPlan({
           Why?
         </button>
       </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+        <span className="flex items-center gap-1.5">
+          <span className="text-muted-foreground">Tell me to water:</span>
+          <span
+            className="inline-flex rounded-lg border border-border bg-card p-0.5"
+            role="radiogroup"
+            aria-label="When to water"
+          >
+            {TIMING.map((t) => (
+              <button
+                key={t.key}
+                role="radio"
+                aria-checked={timing === t.key}
+                title={t.hint}
+                onClick={() => setTiming(t.key)}
+                className={`rounded-md px-2 py-1 ${timing === t.key ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </span>
+        </span>
+        <label className="flex cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={useWeather}
+            onChange={(e) => setUseWeather(e.target.checked)}
+            className="h-4 w-4 accent-[var(--primary)]"
+          />
+          Use the weather forecast
+        </label>
+        {rows.length > 0 && (
+          <span className="text-muted-foreground">
+            {rows.filter((r) => done.includes(r.title)).length} of {rows.length}{" "}
+            done today
+          </span>
+        )}
+      </div>
       {rows.length === 0 ? (
         <p className="mt-2 flex items-center gap-2 text-sm">
           <CheckCircle2 className="h-5 w-5 text-emerald-600" aria-hidden />{" "}
@@ -172,20 +259,51 @@ export function TodayPlan({
         </p>
       ) : (
         <ul className="mt-2 space-y-2">
-          {rows.map((r) => (
-            <li key={r.title} className="flex gap-3">
-              <r.Icon
-                className={`mt-0.5 h-5 w-5 shrink-0 ${r.tone}`}
-                aria-hidden
-              />
-              <p className="text-sm">
-                <span className="font-semibold">{r.title}: </span>
-                {r.text}
-              </p>
-            </li>
-          ))}
+          {rows.map((r) => {
+            const isDone = done.includes(r.title);
+            return (
+              <li key={r.title} className="flex items-start gap-3">
+                <r.Icon
+                  className={`mt-0.5 h-5 w-5 shrink-0 ${isDone ? "text-muted-foreground" : r.tone}`}
+                  aria-hidden
+                />
+                <p
+                  className={`flex-1 text-sm ${isDone ? "text-muted-foreground line-through" : ""}`}
+                >
+                  <span className="font-semibold">{r.title}: </span>
+                  {r.text}
+                </p>
+                <button
+                  onClick={() =>
+                    setDone(
+                      isDone
+                        ? done.filter((d) => d !== r.title)
+                        : [...done, r.title],
+                    )
+                  }
+                  aria-pressed={isDone}
+                  className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs ${
+                    isDone
+                      ? "border-emerald-600 bg-emerald-600 text-white"
+                      : "border-border bg-card hover:bg-muted"
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5" aria-hidden />{" "}
+                  {isDone ? "Done" : "Mark done"}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
+      <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
+        <ShieldCheck
+          className="mt-px h-3.5 w-3.5 shrink-0 text-emerald-600"
+          aria-hidden
+        />
+        You decide. Argus only reads your sensor data through DS2. It never
+        turns on a pump, and it never shares your data.
+      </p>
     </div>
   );
 }
