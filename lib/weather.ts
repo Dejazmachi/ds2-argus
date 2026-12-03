@@ -11,7 +11,12 @@ export type Day = {
   minC: number | null;
   maxC: number | null;
 };
-export type Forecast = { region: string; days: Day[]; source: "open-meteo" };
+export type Forecast = {
+  region: string;
+  days: Day[];
+  /** The 7 days before today, oldest first. */ past: Day[];
+  source: "open-meteo";
+};
 
 const TTL = 30 * 60_000;
 const cache = new Map<string, { at: number; value: Forecast }>();
@@ -30,7 +35,7 @@ export async function rainForecast(
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${centre[0]}&longitude=${centre[1]}` +
     `&daily=precipitation_sum,precipitation_probability_max,et0_fao_evapotranspiration,temperature_2m_min,temperature_2m_max` +
-    `&forecast_days=${days}&timezone=Europe%2FAthens`;
+    `&forecast_days=${days}&past_days=7&timezone=Europe%2FAthens`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
@@ -50,15 +55,19 @@ export async function rainForecast(
   const value: Forecast = {
     region,
     source: "open-meteo",
-    days: d.time.map((date, i) => ({
-      date,
-      rainMm: Math.round((d.precipitation_sum[i] ?? 0) * 10) / 10,
-      rainChance: d.precipitation_probability_max?.[i] ?? null,
-      waterUseMm: d.et0_fao_evapotranspiration?.[i] ?? null,
-      minC: d.temperature_2m_min?.[i] ?? null,
-      maxC: d.temperature_2m_max?.[i] ?? null,
-    })),
+    days: [],
+    past: [],
   };
+  const all: Day[] = d.time.map((date, i) => ({
+    date,
+    rainMm: Math.round((d.precipitation_sum[i] ?? 0) * 10) / 10,
+    rainChance: d.precipitation_probability_max?.[i] ?? null,
+    waterUseMm: d.et0_fao_evapotranspiration?.[i] ?? null,
+    minC: d.temperature_2m_min?.[i] ?? null,
+    maxC: d.temperature_2m_max?.[i] ?? null,
+  }));
+  value.past = all.slice(0, Math.max(0, all.length - days));
+  value.days = all.slice(-days);
   cache.set(key, { at: Date.now(), value });
   return value;
 }

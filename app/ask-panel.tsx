@@ -15,6 +15,10 @@ import {
   TriangleAlert,
   Volume2,
   Square,
+  Share2,
+  Copy,
+  Download,
+  MessageCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -150,6 +154,104 @@ function SpeakButton({ text, lang }: { text: string; lang: string }) {
       )}
       {speaking ? "Stop" : "Listen"}
     </button>
+  );
+}
+
+function plainText(md: string) {
+  return md
+    .replace(/\*\*/g, "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\|/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+/** Share the answer with a co-op, agronomist or family member. The farmer picks who gets it; nothing is sent by Argus itself. */
+function ShareButton({
+  question,
+  answer,
+}: {
+  question: string;
+  answer: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const when = new Date().toLocaleString([], {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const text = `Argus farm report, ${when}\n\nQuestion: ${question}\n\n${plainText(answer)}\n\nFrom live DS2 soil sensors and the Open-Meteo forecast.`;
+  const flash = (m: string) => {
+    setNote(m);
+    setTimeout(() => setNote(""), 2500);
+  };
+  async function native() {
+    try {
+      await navigator.share({ title: "Argus farm report", text });
+      setOpen(false);
+    } catch {
+      /* the farmer closed the share sheet */
+    }
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash("Copied. Paste it anywhere.");
+    } catch {
+      flash("Couldn't copy. Try Download instead.");
+    }
+  }
+  function download() {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `argus-report-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    flash("Saved to your downloads.");
+  }
+  const item =
+    "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted";
+  return (
+    <div className="relative shrink-0">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm hover:bg-muted"
+      >
+        <Share2 className="h-4 w-4" aria-hidden /> Share
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-2 w-64 rounded-xl border border-border bg-card p-1.5 shadow-lg">
+          {typeof navigator !== "undefined" && "share" in navigator && (
+            <button className={item} onClick={native}>
+              <Share2 className="h-4 w-4" aria-hidden /> Share with an app…
+            </button>
+          )}
+          <a
+            className={item}
+            href={`https://wa.me/?text=${encodeURIComponent(text)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <MessageCircle className="h-4 w-4" aria-hidden /> Send on WhatsApp
+          </a>
+          <button className={item} onClick={copy}>
+            <Copy className="h-4 w-4" aria-hidden /> Copy the text
+          </button>
+          <button className={item} onClick={download}>
+            <Download className="h-4 w-4" aria-hidden /> Download as a file
+          </button>
+          <p className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">
+            {note ||
+              "You choose who gets it. Argus never sends your data on its own."}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -350,7 +452,10 @@ export function AskPanel({
             >
               {headline.replace(/\*\*/g, "")}
             </p>
-            <SpeakButton text={result.answer} lang={lang} />
+            <div className="flex shrink-0 gap-2">
+              <SpeakButton text={result.answer} lang={lang} />
+              <ShareButton question={question} answer={result.answer} />
+            </div>
           </div>
           {rest.join("\n").trim() && (
             <div

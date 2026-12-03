@@ -97,14 +97,19 @@ export function MissionBoard({
   const now = useNow();
   const [timing] = useStored<string>("argus.timing", "normal");
   const [useWeather] = useStored<boolean>("argus.weather", true);
-  if (!levels.length) return null;
 
   const dryAt = TIMING.find((t) => t.key === timing)?.at ?? 60;
   const fields = (list: Level[]) =>
     list.reduce((n, l) => n + 1 + l.sharedWith, 0);
   const thirsty = levels.filter((l) => l.value !== null && l.value >= dryAt);
   const broken = levels.filter((l) => l.value === null);
-  const areas = new Set(levels.map((l) => l.region));
+  const areas = new Set<string | undefined>(
+    levels.length
+      ? levels.map((l) => l.region)
+      : area
+        ? [area]
+        : rain.map((f) => f.region),
+  );
   const ahead = useWeather ? rain.filter((f) => areas.has(f.region)) : [];
   const rainMm = Math.max(
     0,
@@ -129,8 +134,13 @@ export function MissionBoard({
     .slice(0, 2)
     .join(" and ");
 
-  const verdict =
-    thirstyNow > 0
+  const verdict = !levels.length
+    ? {
+        word: "No soil reading",
+        color: C.grey,
+        sub: `${area ?? "This area"} has no live soil sensor right now. The weather below still applies, and you can ask Argus about its watering and harvest records.`,
+      }
+    : thirstyNow > 0
       ? {
           word: "Water now",
           color: C.red,
@@ -252,7 +262,13 @@ export function MissionBoard({
             label="Fields to water"
             value={String(thirstyNow)}
             color={thirstyNow ? C.red : C.green}
-            note={thirstyNow ? "soil is dry" : "none today"}
+            note={
+              !levels.length
+                ? "no soil sensor here"
+                : thirstyNow
+                  ? "soil is dry"
+                  : "none today"
+            }
           />
           <Tile
             Icon={CloudRain}
@@ -308,7 +324,13 @@ export function MissionBoard({
             label="Sensors to check"
             value={String(broken.length)}
             color={broken.length ? C.grey : C.green}
-            note={broken.length ? "no real reading" : "all working"}
+            note={
+              !levels.length
+                ? "no soil sensor here"
+                : broken.length
+                  ? "no real reading"
+                  : "all working"
+            }
           />
         </div>
       </div>

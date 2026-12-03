@@ -4,7 +4,7 @@ import { getRows, listDatasets } from "@/lib/ds2/connector";
 import { colName, limitIssues, qualityIssues, type Issue } from "@/lib/ds2/quality";
 import type { Dataset, Pilot } from "@/lib/ds2/types";
 import { rainForecasts, type Forecast } from "@/lib/weather";
-import { watchSensors, type Level, type Live, type Region, type Watch } from "./watch";
+import { watchSensors, type Level, type Live, type Wetting, type Region, type Watch } from "./watch";
 
 export type Alert = {
   level: "warning" | "data";
@@ -37,6 +37,7 @@ export type Feed = {
   watch: Watch[];
   regions: Region[];
   levels: Level[];
+  wettings: Wetting[];
   scale?: { limit: number; max?: number; unit?: string };
   /** Rain forecast per region (Open-Meteo), next 3 days. */
   rain: Forecast[];
@@ -71,7 +72,7 @@ export async function computeAlerts(): Promise<Feed> {
   );
   const regions = sensorWatch?.regions ?? [];
   const rain = await rainForecasts(regions.map((r) => r.region));
-  return { rain, alerts, checked, failed, live: sensorWatch?.live, watch: sensorWatch?.watch ?? [], regions: sensorWatch?.regions ?? [], levels: sensorWatch?.levels ?? [], scale: sensorWatch?.scale };
+  return { rain, alerts, checked, failed, live: sensorWatch?.live, watch: sensorWatch?.watch ?? [], regions: sensorWatch?.regions ?? [], levels: sensorWatch?.levels ?? [], wettings: sensorWatch?.wettings ?? [], scale: sensorWatch?.scale };
 }
 
 /** Up to 3 places get their own alert; more than that become one alert that names the worst five. */

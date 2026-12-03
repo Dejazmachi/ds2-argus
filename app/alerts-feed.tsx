@@ -10,6 +10,7 @@ import { LiveStrip, RainOutlook, RegionMap, WateringWatch } from "./live-panel";
 import { FieldsGlance } from "./fields-glance";
 import { TodayPlan } from "./today-plan";
 import { MissionBoard } from "./mission-board";
+import { WateringHistory } from "./watering-history";
 import { PilotCharts } from "./pilot-charts";
 import { MapPin } from "lucide-react";
 
@@ -232,6 +233,12 @@ export function AlertsFeed({
             />
           )}
           <RainOutlook
+            rain={feed.rain ?? []}
+            area={area}
+            simple={view === "farmer"}
+          />
+          <WateringHistory
+            wettings={feed.wettings ?? []}
             rain={feed.rain ?? []}
             area={area}
             simple={view === "farmer"}
