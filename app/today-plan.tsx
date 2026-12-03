@@ -23,15 +23,15 @@ function names(list: Level[]) {
   const byArea = new Map<string, number>();
   for (const l of list)
     byArea.set(
-      l.region ?? "your farm",
-      (byArea.get(l.region ?? "your farm") ?? 0) + 1 + l.sharedWith,
+      l.region ?? "other places",
+      (byArea.get(l.region ?? "other places") ?? 0) + 1 + l.sharedWith,
     );
   const parts = [...byArea.entries()].sort((a, b) => b[1] - a[1]);
   const text = parts.map(
     ([area, n], i) => `${i === 0 ? plural(n, "field") : n} in ${area}`,
   );
   if (text.length > 3)
-    return `${text.slice(0, 2).join(", ")} and ${parts.slice(2).reduce((n, p) => n + p[1], 0)} more`;
+    return `${text.slice(0, 2).join(", ")} and ${parts.slice(2).reduce((n, p) => n + p[1], 0)} in other areas`;
   return text.length > 1
     ? `${text.slice(0, -1).join(", ")} and ${text[text.length - 1]}`
     : text[0];
