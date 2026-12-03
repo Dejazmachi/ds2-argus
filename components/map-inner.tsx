@@ -10,16 +10,23 @@ export function MapInner({
   center: fixed,
   className = "h-80",
   onSelect,
+  fit,
 }: {
   pins: Pin[];
   zoom?: number;
   center?: [number, number];
   className?: string;
   onSelect?: (id: string) => void;
+  /** Zoom to show every pin instead of the fixed centre and zoom. */
+  fit?: boolean;
 }) {
   const center: [number, number] = fixed ?? (pins.length ? [pins[0].lat, pins[0].lng] : [0, 0]);
   return (
-    <MapContainer center={center} zoom={zoom} className={`${className} w-full rounded-xl`} scrollWheelZoom={false}>
+    <MapContainer
+      {...(fit && pins.length > 1
+        ? { bounds: pins.map((p) => [p.lat, p.lng] as [number, number]), boundsOptions: { padding: [40, 40] as [number, number] } }
+        : { center, zoom })}
+      className={`${className} w-full rounded-xl`} scrollWheelZoom={false}>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -37,8 +44,23 @@ export function MapInner({
           }}
           eventHandlers={onSelect && p.id ? { click: () => onSelect(p.id!) } : undefined}
         >
-          {p.label && (onSelect ? <Tooltip>{p.label}</Tooltip> : <Popup>{p.label}</Popup>)}
+          {p.label && !p.name && (onSelect ? <Tooltip>{p.label}</Tooltip> : <Popup>{p.label}</Popup>)}
+          {p.name && (
+            <Tooltip permanent direction="right" offset={[(p.radius ?? 9) + 2, 0]} className="map-name">
+              {p.name}
+            </Tooltip>
+          )}
         </CircleMarker>
+      ))}
+      {/* A small dot marks the exact point each circle stands for. */}
+      {pins.map((p, i) => (
+        <CircleMarker
+          key={`dot${i}`}
+          center={[p.lat, p.lng]}
+          radius={2.5}
+          interactive={false}
+          pathOptions={{ color: "#111827", weight: 0, fillColor: "#111827", fillOpacity: 0.9 }}
+        />
       ))}
     </MapContainer>
   );
