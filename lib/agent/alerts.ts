@@ -58,7 +58,7 @@ async function limitAlerts(d: Dataset, issues: Issue[], all: Dataset[]): Promise
     const top = worst.slice(0, 5).map((i) => `${i.where} ${i.value}${unit === "%" ? "%" : ` ${unit}`}`);
     out.push({
       level: "warning",
-      title: `${list.length} places: ${colName(d, column)}, ${limit?.meaning ?? "past its limit"}`,
+      title: `${places(list)}: ${colName(d, column)}, ${limit?.meaning ?? "past its limit"}`,
       why: `Worst first: ${top.join(", ")}${list.length > 5 ? `, and ${list.length - 5} more` : ""}.`,
       dataset: d.id,
       datasetName: d.name,
@@ -96,9 +96,9 @@ function collapse(d: Dataset, issues: Issue[]): Alert[] {
   for (const i of issues) byKey.set(`${i.kind}:${i.column ?? ""}`, [...(byKey.get(`${i.kind}:${i.column ?? ""}`) ?? []), i]);
   return [...byKey.values()].map((group) => {
     if (group.length === 1) return qualityAlert(d, group[0]);
-    const alert = qualityAlert(d, { ...group[0], where: `${group.length} places` }, true);
-    const places = group.map((i) => i.where).filter(Boolean);
-    alert.why = `${group[0].detail} Also: ${places.slice(1, 6).join(", ")}${places.length > 6 ? ` and ${places.length - 6} more` : ""}.`;
+    const alert = qualityAlert(d, { ...group[0], where: places(group) }, true);
+    const names = group.map((i) => i.where).filter(Boolean);
+    alert.why = `${cap(group[0].detail)} Also: ${names.slice(1, 6).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}.`;
     if (group[0].where) alert.why = `${cap(group[0].where)}: ${alert.why}`;
     return alert;
   });
@@ -106,23 +106,33 @@ function collapse(d: Dataset, issues: Issue[]): Alert[] {
 
 function qualityAlert(d: Dataset, issue: Issue, plural = false): Alert {
   const titles: Record<Issue["kind"], [string, string]> = {
-    stale: ["has stopped reporting", "have stopped reporting"],
-    missing: ["has gaps in its readings", "have gaps in their readings"],
-    impossible: ["sent an impossible reading", "sent impossible readings"],
-    offscale: ["has a sensor off the scale", "have sensors off the scale"],
-    flat: ["may have a stuck sensor", "may have stuck sensors"],
-    limit: ["is past its limit", "are past their limits"],
+    stale: ["has stopped reporting", "stopped reporting"],
+    missing: ["has gaps in its readings", "gaps in their readings"],
+    impossible: ["sent an impossible reading", "impossible readings"],
+    offscale: ["has a sensor off the scale", "off the scale"],
+    flat: ["may have a stuck sensor", "may be stuck"],
+    limit: ["is past its limit", "past their limits"],
   };
   const column = issue.column && issue.kind !== "stale" ? ` (${colName(d, issue.column)})` : "";
   return {
     level: "data",
-    title: `${cap(issue.where ?? d.name)} ${titles[issue.kind][plural ? 1 : 0]}${column}`,
-    why: issue.detail,
+    title: plural
+      ? `${cap(issue.where ?? d.name)}: ${titles[issue.kind][1]}${column}`
+      : `${cap(issue.where ?? d.name)} ${titles[issue.kind][0]}${column}`,
+    why: cap(issue.detail),
     dataset: d.id,
     datasetName: d.name,
     pilot: d.pilot,
     ask: `Which readings in ${d.name} should I not trust today, and why?`,
   };
+}
+
+/** "4 sensors (31 fields)" when fields share sensors, otherwise "12 places". */
+function places(list: Issue[]) {
+  const fields = list.reduce((n, i) => n + 1 + (i.shared ?? 0), 0);
+  if (!list.some((i) => i.sensor)) return `${list.length} places`;
+  const sensors = `${list.length} ${list.length === 1 ? "sensor" : "sensors"}`;
+  return fields > list.length ? `${sensors} (${fields} fields)` : sensors;
 }
 
 function cap(s: string) {

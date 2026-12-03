@@ -21,7 +21,7 @@ const MAX_PAGES = 5;
 const CATALOG_TTL_MS = 10 * 60_000;
 
 type Style = "page" | "offset" | "none";
-type Source = { field?: string; region?: string };
+type Source = { field?: string; region?: string; soilSensor?: string; weatherSensor?: string };
 
 /** What we learned about each live dataset's API from its first response. */
 const apiInfo = new Map<string, { style: Style; pageSize: number; sources: Map<string, Source> }>();
@@ -85,7 +85,7 @@ async function describeLive(id: string): Promise<Dataset> {
     keys.find((k) => k === "field") ??
     keys.find((k) => /^(entity_id|station|station_id|stationName|sensor_id|field_id|device_id|location)$/i.test(k));
 
-  const idLike = new Set([timeField, groupField, "field_id", "entity_id", "region"]);
+  const idLike = new Set([timeField, groupField, "field_id", "entity_id", "region", "soil_sensor", "weather_sensor"]);
   const fields: Field[] = keys.map((name) => {
     const info = knownColumn(name);
     const numeric = !idLike.has(name) && items.some((r) => typeof r[name] === "number");
@@ -93,6 +93,7 @@ async function describeLive(id: string): Promise<Dataset> {
       name,
       label: info?.label,
       max: info?.max,
+      valid: info?.valid,
       numeric,
       unit: known?.fields.find((f) => f.name === name)?.unit ?? info?.unit,
       description: info?.description,
@@ -223,6 +224,9 @@ function learnSources(meta: Record<string, unknown>, sources: Map<string, Source
     sources.set(fieldId, {
       field: typeof s.field_uuid === "string" ? s.field_uuid : undefined,
       region: pref?.name ? titleCase(pref.name.replace(/^N\.\s*/, "")) : undefined,
+      // Many fields share one sensor ("Fields assigned the same source share measurements").
+      soilSensor: deviceKey(s.agro),
+      weatherSensor: deviceKey(s.meteo),
     });
   }
 }
@@ -230,7 +234,18 @@ function learnSources(meta: Record<string, unknown>, sources: Map<string, Source
 function enrich(row: Row, sources: Map<string, Source>): Row {
   const s = typeof row.field_id === "string" ? sources.get(row.field_id) : undefined;
   if (!s) return row;
-  return { ...row, field: s.field ?? String(row.field_id), region: s.region ?? null };
+  return {
+    ...row,
+    field: s.field ?? String(row.field_id),
+    region: s.region ?? null,
+    ...(s.soilSensor ? { soil_sensor: s.soilSensor } : {}),
+    ...(s.weatherSensor ? { weather_sensor: s.weatherSensor } : {}),
+  };
+}
+
+function deviceKey(v: unknown) {
+  const d = v as { device?: unknown; node?: unknown } | null | undefined;
+  return d && typeof d.device === "string" ? `${d.device}/${String(d.node ?? "")}` : undefined;
 }
 
 /** Records can be the whole body, or sit under items / data / results / records / rows. */
