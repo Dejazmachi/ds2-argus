@@ -3,14 +3,15 @@
 // "native source units", so the units below are the usual ones for these sensors, not a promise.
 import type { Limit } from "./types";
 
-type Known = { label?: string; unit?: string; description: string; limit?: Omit<Limit, "column"> };
+type Known = { label?: string; unit?: string; description: string; max?: number; limit?: Omit<Limit, "column"> };
 
 export const KNOWN_COLUMNS: Record<string, Known> = {
   watermark: {
     label: "soil dryness",
     unit: "cb",
     description:
-      "Soil water tension from a Watermark sensor, in centibars. Higher means drier soil: about 10 to 30 is well watered, 30 to 60 is when most crops get irrigated, above 60 is dry.",
+      "Soil water tension from a Watermark sensor, in centibars. Higher means drier soil: about 10 to 30 is well watered, 30 to 60 is when most crops get irrigated, above 60 is dry. 199 or 200 is the top of the scale: the sensor is off the scale (soil very dry, or the sensor has lost contact with the soil), so treat it as unknown, not as a reading.",
+    max: 199,
     limit: { above: 60, meaning: "dry soil (above 60 centibars, when most crops need water)" },
   },
   soiltemp: { label: "soil temperature", unit: "°C", description: "Soil temperature." },

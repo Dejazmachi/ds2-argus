@@ -3,7 +3,7 @@
 import type { Dataset, Row, Series } from "./types";
 
 export type Issue = {
-  kind: "stale" | "missing" | "impossible" | "flat" | "limit";
+  kind: "stale" | "missing" | "impossible" | "offscale" | "flat" | "limit";
   where?: string;
   column?: string;
   detail: string;
@@ -72,13 +72,19 @@ export function qualityIssues(dataset: Dataset, rows: Row[]): Issue[] {
 
     for (const col of cols) {
       const values = sorted.map((r) => r[col]);
+      // A column that is empty for the whole place means this place has no such sensor, which is normal.
       const missing = values.filter((v) => v === null || v === undefined || v === "").length;
-      if (missing) issues.push({ kind: "missing", where, column: col, detail: `${missing} of ${values.length} ${colName(dataset, col)} readings are empty.` });
+      if (missing && missing < values.length) issues.push({ kind: "missing", where, column: col, detail: `${missing} of ${values.length} ${colName(dataset, col)} readings are empty.` });
 
       for (const r of sorted) {
         const v = Number(r[col]);
         if (!Number.isFinite(v)) continue;
-        const unit = dataset.fields.find((f) => f.name === col)?.unit;
+        const field = dataset.fields.find((f) => f.name === col);
+        const unit = field?.unit;
+        if (field?.max !== undefined && v >= field.max && r === last) {
+          issues.push({ kind: "offscale", where, column: col, time: String(r[t]), value: v, detail: `${colName(dataset, col)} reads ${v}, the top of the sensor's scale. The soil may be very dry, or the sensor has lost contact.` });
+          continue;
+        }
         const impossible = (unit !== "°C" && v < 0) || (unit === "%" && v > 100);
         if (impossible) {
           issues.push({ kind: "impossible", where, column: col, time: String(r[t]), value: v, detail: `${colName(dataset, col)} of ${v} ${unit ?? ""} on ${String(r[t]).slice(0, 10)} can't be real.`.replace("  ", " ") });
@@ -87,7 +93,8 @@ export function qualityIssues(dataset: Dataset, rows: Row[]): Issue[] {
 
       // Zero is a normal repeat (no rain), so only other repeated values count as stuck.
       const tail = values.slice(-6).map(Number);
-      if (tail.length === 6 && tail[0] !== 0 && tail.every((v) => Number.isFinite(v) && v === tail[0])) {
+      const colMax = dataset.fields.find((f) => f.name === col)?.max;
+      if (tail.length === 6 && tail[0] !== 0 && (colMax === undefined || tail[0] < colMax) && tail.every((v) => Number.isFinite(v) && v === tail[0])) {
         issues.push({ kind: "flat", where, column: col, value: tail[0], detail: `${colName(dataset, col)} has read exactly ${tail[0]} six times in a row. The sensor may be stuck.` });
       }
     }
@@ -109,7 +116,9 @@ export function limitIssues(dataset: Dataset, rows: Row[]): Issue[] {
     const lastDay = sorted.filter((r) => lastTime - Date.parse(String(r[t])) < 24 * HOUR);
     const averaged = lastDay.length > 1;
     for (const limit of dataset.limits ?? []) {
-      const vals = lastDay.map((r) => Number(r[limit.column])).filter((x) => isReading(x));
+      const max = dataset.fields.find((f) => f.name === limit.column)?.max;
+      // Off-scale readings are unknowns, so they never count towards a limit.
+      const vals = lastDay.map((r) => Number(r[limit.column])).filter((x) => isReading(x) && (max === undefined || x < max));
       if (!vals.length) continue;
       const v = Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
       if ((limit.below !== undefined && v < limit.below) || (limit.above !== undefined && v > limit.above)) {
@@ -134,9 +143,10 @@ export function dailySeries(dataset: Dataset, rows: Row[], column: string, byGro
   const sets: [string, Row[]][] = byGroup && dataset.groupField ? groups(rows, dataset) : [["all", rows]];
   return sets.map(([group, groupRows]) => {
     const byDay = new Map<string, number[]>();
+    const max = dataset.fields.find((f) => f.name === column)?.max;
     for (const r of groupRows) {
       const v = Number(r[column]);
-      if (!Number.isFinite(v)) continue;
+      if (!Number.isFinite(v) || (max !== undefined && v >= max)) continue;
       const d = String(r[t]).slice(5, 10);
       byDay.set(d, [...(byDay.get(d) ?? []), v]);
     }

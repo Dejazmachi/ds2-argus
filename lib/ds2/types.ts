@@ -2,7 +2,15 @@
 
 export type Pilot = "Greece" | "Slovenia" | "Romania" | (string & {});
 
-export type Field = { name: string; label?: string; unit?: string; numeric?: boolean; description?: string };
+export type Field = {
+  name: string;
+  label?: string;
+  unit?: string;
+  numeric?: boolean;
+  description?: string;
+  /** The sensor's ceiling. Readings at or above it mean "off the scale", not a real value. */
+  max?: number;
+};
 
 export type Dataset = {
   id: string;

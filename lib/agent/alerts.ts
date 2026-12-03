@@ -96,7 +96,7 @@ function collapse(d: Dataset, issues: Issue[]): Alert[] {
   for (const i of issues) byKey.set(`${i.kind}:${i.column ?? ""}`, [...(byKey.get(`${i.kind}:${i.column ?? ""}`) ?? []), i]);
   return [...byKey.values()].map((group) => {
     if (group.length === 1) return qualityAlert(d, group[0]);
-    const alert = qualityAlert(d, { ...group[0], where: `${group.length} places in ${d.name}` });
+    const alert = qualityAlert(d, { ...group[0], where: `${group.length} places` }, true);
     const places = group.map((i) => i.where).filter(Boolean);
     alert.why = `${group[0].detail} Also: ${places.slice(1, 6).join(", ")}${places.length > 6 ? ` and ${places.length - 6} more` : ""}.`;
     if (group[0].where) alert.why = `${cap(group[0].where)}: ${alert.why}`;
@@ -104,17 +104,19 @@ function collapse(d: Dataset, issues: Issue[]): Alert[] {
   });
 }
 
-function qualityAlert(d: Dataset, issue: Issue): Alert {
-  const titles: Record<Issue["kind"], string> = {
-    stale: "has stopped reporting",
-    missing: "has empty readings",
-    impossible: "sent an impossible reading",
-    flat: "may be stuck",
-    limit: "is past its limit",
+function qualityAlert(d: Dataset, issue: Issue, plural = false): Alert {
+  const titles: Record<Issue["kind"], [string, string]> = {
+    stale: ["has stopped reporting", "have stopped reporting"],
+    missing: ["has gaps in its readings", "have gaps in their readings"],
+    impossible: ["sent an impossible reading", "sent impossible readings"],
+    offscale: ["has a sensor off the scale", "have sensors off the scale"],
+    flat: ["may have a stuck sensor", "may have stuck sensors"],
+    limit: ["is past its limit", "are past their limits"],
   };
+  const column = issue.column && issue.kind !== "stale" ? ` (${colName(d, issue.column)})` : "";
   return {
     level: "data",
-    title: `${cap(issue.where ?? d.name)} ${titles[issue.kind]}`,
+    title: `${cap(issue.where ?? d.name)} ${titles[issue.kind][plural ? 1 : 0]}${column}`,
     why: issue.detail,
     dataset: d.id,
     datasetName: d.name,
