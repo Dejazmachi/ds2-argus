@@ -51,7 +51,7 @@ export function AskPanel({ examples, source }: { examples: string[]; source: "co
   const [headline, ...rest] = (result?.answer ?? "").split("\n");
   const charted = [...(result?.calls ?? [])].reverse().find((c) => c.series?.some((s) => s.points.length > 1));
   const chartTitle = charted
-    ? `${String(charted.params.column ?? "").replace(/_/g, " ")}, daily average (${charted.dataset})`
+    ? charted.chartTitle ?? `${String(charted.params.column ?? "").replace(/_/g, " ")}, daily average (${charted.dataset})`
     : undefined;
 
   return (
