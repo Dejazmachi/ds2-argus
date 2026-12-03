@@ -18,7 +18,14 @@ export type Watch = {
   sharedWith: number;
 };
 /** Latest soil reading per sensor, for the level gauges. Value null means off the scale (no real reading). */
-export type Level = { field: string; region?: string; value: number | null; sharedWith: number };
+export type Level = {
+  field: string;
+  region?: string;
+  value: number | null;
+  sharedWith: number;
+  /** Soil dryness every 6 hours over the data window (real readings only), for the Scientist chart. */
+  trend?: { t: string; v: number }[];
+};
 export type Region = { region: string; fields: number; dry: number; offscale: number; ok: number; lat: number; lng: number };
 
 /** Approximate centres of the Greek regional units in the pilot data (the data gives regions, not field coordinates). */
@@ -94,6 +101,7 @@ export function watchSensors(
           region,
           value: watched.max !== undefined && latestRaw >= watched.max ? null : Math.round(latestRaw * 10) / 10,
           sharedWith: 0,
+          trend: sixHourly(sorted, t, watched.column, watched.max),
         });
     }
 
@@ -170,4 +178,19 @@ function slope(points: { x: number; y: number }[]) {
     den += (p.x - mx) ** 2;
   }
   return den ? num / den : 0;
+}
+
+/** Mean of real readings in 6-hour buckets, oldest first. */
+function sixHourly(rows: Row[], t: string, column: string, max?: number) {
+  const buckets = new Map<number, number[]>();
+  for (const r of rows) {
+    const x = Date.parse(String(r[t]));
+    const y = Number(r[column]);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || y < 0 || (max !== undefined && y >= max)) continue;
+    const b = Math.floor(x / (6 * HOUR)) * 6 * HOUR;
+    buckets.set(b, [...(buckets.get(b) ?? []), y]);
+  }
+  return [...buckets.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([b, ys]) => ({ t: new Date(b).toISOString(), v: Math.round((ys.reduce((s, y) => s + y, 0) / ys.length) * 10) / 10 }));
 }

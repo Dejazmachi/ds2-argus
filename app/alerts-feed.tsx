@@ -9,6 +9,8 @@ import type { Feed } from "@/lib/agent/alerts";
 import { LiveStrip, RainOutlook, RegionMap, WateringWatch } from "./live-panel";
 import { FieldsGlance } from "./fields-glance";
 import { TodayPlan } from "./today-plan";
+import { PilotCharts } from "./pilot-charts";
+import { MapPin } from "lucide-react";
 
 const REFRESH_MS = 60_000;
 
@@ -99,6 +101,49 @@ export function AlertsFeed({
             refreshing={busy}
             simple={view === "farmer"}
           />
+          {view === "farmer" && (feed.regions ?? []).length > 1 && (
+            <div className="mb-3">
+              <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
+                <MapPin className="h-4 w-4 text-primary" aria-hidden /> Pick
+                your area
+              </p>
+              <div
+                className="flex flex-wrap gap-2"
+                role="radiogroup"
+                aria-label="Your area"
+              >
+                {[
+                  {
+                    region: "",
+                    fields: feed.regions.reduce((n, r) => n + r.fields, 0),
+                  },
+                  ...feed.regions,
+                ].map((r) => {
+                  const on = area === r.region;
+                  return (
+                    <button
+                      key={r.region || "all"}
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => onArea?.(r.region)}
+                      className={`rounded-full border px-3 py-1.5 text-sm transition ${
+                        on
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border hover:bg-muted"
+                      }`}
+                    >
+                      {r.region || "All areas"}{" "}
+                      <span
+                        className={on ? "opacity-80" : "text-muted-foreground"}
+                      >
+                        {r.fields}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {view === "farmer" && (
             <TodayPlan
               levels={(feed.levels ?? []).filter(
@@ -136,6 +181,15 @@ export function AlertsFeed({
             disabled={disabled}
             simple={view === "farmer"}
           />
+          {view === "scientist" && (
+            <PilotCharts
+              levels={feed.levels ?? []}
+              regions={feed.regions ?? []}
+              rain={feed.rain ?? []}
+              limit={feed.scale?.limit}
+              unit={feed.scale?.unit}
+            />
+          )}
           {view === "scientist" && <RegionMap regions={feed.regions ?? []} />}
           {view === "scientist" && (
             <p className="mb-3 text-xs text-muted-foreground">
