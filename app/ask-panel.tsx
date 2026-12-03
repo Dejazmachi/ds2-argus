@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   Calculator,
+  CloudRain,
   Check,
   FlaskConical,
   GitCompare,
@@ -45,6 +46,12 @@ function farmerStep(c: DataCall) {
   const noun = dataNoun(c.dataset);
   const n = c.rows.toLocaleString();
   switch (c.tool) {
+    case "rain_forecast":
+      return {
+        Icon: CloudRain,
+        title: `Checked the rain forecast${c.params.region ? ` for ${String(c.params.region)}` : ""}`,
+        detail: "Next 3 days, from Open-Meteo",
+      };
     case "list_datasets":
       return {
         Icon: Search,
@@ -435,7 +442,7 @@ export function AskPanel({
               </ol>
               <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
-                All from the live sensors on your farms. Switch to Scientist to
+                From the live sensors on your farms and the public weather forecast. Switch to Scientist to
                 see the raw numbers.
               </p>
             </>
@@ -465,7 +472,7 @@ export function AskPanel({
                 <p className="mt-1 text-muted-foreground">
                   {c.error
                     ? `Failed: ${c.error}`
-                    : `${c.rows} rows from ${c.source === "connector" ? "the Connector" : "sample data"}`}
+                    : `${c.rows} rows from ${c.source === "connector" ? "the Connector" : c.source === "open-meteo" ? "Open-Meteo (public weather)" : "sample data"}`}
                 </p>
                 {c.preview.length > 0 && (
                   <details className="mt-2">

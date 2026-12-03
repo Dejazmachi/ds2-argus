@@ -6,7 +6,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/loading";
 import type { Feed } from "@/lib/agent/alerts";
-import { LiveStrip, RegionMap, WateringWatch } from "./live-panel";
+import { LiveStrip, RainOutlook, RegionMap, WateringWatch } from "./live-panel";
 import { FieldsGlance } from "./fields-glance";
 
 const REFRESH_MS = 60_000;
@@ -106,6 +106,11 @@ export function AlertsFeed({
               onSelect={(r) => onArea?.(r === area ? "" : r)}
             />
           )}
+          <RainOutlook
+            rain={feed.rain ?? []}
+            area={area}
+            simple={view === "farmer"}
+          />
           <FieldsGlance
             levels={(feed.levels ?? []).filter(
               (l) => !area || l.region === area,

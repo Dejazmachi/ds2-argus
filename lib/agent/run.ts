@@ -42,6 +42,7 @@ How to answer:
 - First line: the direct answer to the question, in a few words (for example "No, don't water field 2 tomorrow.").
 - Then 2 to 4 short sentences: why, with the actual readings, their time, and the dataset they came from, and what's normal for comparison.
 - If the data is missing, stale, or can't answer the question, say "I can't tell" and explain why. Run quality_check when a reading looks odd.
+- For any "should I water" question, also call rain_forecast for the field's region, and say if rain is coming (for example "Rain is due Friday, about 8 mm, so you can wait"). Say the forecast is from Open-Meteo.
 - Prefer summarise or compare over get_data for trends: they also draw the chart the user sees.
 - Plain words, no jargon. Reply in ${LANGUAGES[lang]}.
 

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Droplets } from "lucide-react";
+import { CloudRain, Droplets, Sun } from "lucide-react";
 import { MapView } from "@/components/map-view";
 import { Button } from "@/components/ui/button";
 import type { Live, Region, Watch } from "@/lib/agent/watch";
+import type { Forecast } from "@/lib/weather";
 
 // Status colours for the map, from the chart palette (validated for light and dark).
 const COLOURS = { dry: "#f47230", offscale: "#8a8f98", ok: "#00b894" };
@@ -154,6 +155,60 @@ export function RegionMap({ regions, area, onSelect, simple }: { regions: Region
             : "Circles sit at each region's centre; the data gives regions, not field locations."}
         </span>
       </p>
+    </div>
+  );
+}
+
+function dayName(date: string, i: number) {
+  if (i === 0) return "Today";
+  if (i === 1) return "Tomorrow";
+  return new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: "long" });
+}
+
+/** Rain in the next 3 days per region, from Open-Meteo, with a plain verdict for the farmer. */
+export function RainOutlook({ rain, area, simple }: { rain: Forecast[]; area?: string; simple?: boolean }) {
+  const list = area ? rain.filter((f) => f.region === area) : rain.slice(0, 4);
+  if (!list.length) return null;
+  const soon = list
+    .flatMap((f) => f.days.slice(0, 2).map((d, i) => ({ ...d, i, region: f.region })))
+    .filter((d) => d.rainMm >= 5)
+    .sort((a, b) => a.i - b.i)[0];
+  return (
+    <div className="mb-3 rounded-2xl border border-border p-4">
+      <p className="flex items-center gap-1.5 text-sm font-semibold">
+        <CloudRain className="h-4 w-4 text-sky-600 dark:text-sky-400" aria-hidden /> Rain in the next 3 days
+      </p>
+      <p className="mt-1 text-sm">
+        {soon
+          ? `Rain is coming ${soon.i === 0 ? "today" : "tomorrow"}${area ? "" : ` in ${soon.region}`} (about ${Math.round(soon.rainMm)} mm). You may be able to wait before watering.`
+          : "No real rain is expected. Water as planned."}
+      </p>
+      <ul className="mt-3 space-y-2">
+        {list.map((f) => (
+          <li key={f.region} className="flex flex-wrap items-center gap-2">
+            {!area && <span className="w-24 shrink-0 truncate text-xs font-medium">{f.region}</span>}
+            <span className="grid flex-1 grid-cols-3 gap-2">
+              {f.days.map((d, i) => {
+                const wet = d.rainMm >= 1;
+                const Icon = wet ? CloudRain : Sun;
+                return (
+                  <span key={d.date} className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-2 py-1.5 text-xs">
+                    <Icon className={`h-4 w-4 shrink-0 ${wet ? "text-sky-600 dark:text-sky-400" : "text-amber-500"}`} aria-hidden />
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{dayName(d.date, i)}</span>
+                      <span className="block text-muted-foreground">
+                        {wet ? `${d.rainMm} mm rain` : "dry"}
+                        {!simple && d.rainChance !== null ? ` · ${d.rainChance}%` : ""}
+                      </span>
+                    </span>
+                  </span>
+                );
+              })}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[11px] text-muted-foreground">Forecast from Open-Meteo, for the centre of each area.</p>
     </div>
   );
 }
