@@ -83,7 +83,7 @@ export const tools: Anthropic.Beta.BetaTool[] = [
   {
     name: "rain_forecast",
     description:
-      "Rain forecast for the next 3 days in one Greek region (from Open-Meteo, not DS2): rain in mm and chance of rain per day, plus how much water crops lose per day (mm). Use it for any watering decision: if a field is dry but enough rain is due (about 5 mm or more in the next 2 days), the farmer can usually wait.",
+      "Rain forecast for the next 3 days in one Greek region (from Open-Meteo, not DS2): rain in mm and chance of rain per day, plus how much water crops lose per day (mm) and the coldest and warmest temperature (°C, frost at 1°C or below). Use it for any watering decision: if a field is dry but enough rain is due (about 5 mm or more in the next 2 days), the farmer can usually wait.",
     input_schema: {
       type: "object",
       properties: { region: { type: "string", description: "Region name as in the data, for example Larisas" } },
