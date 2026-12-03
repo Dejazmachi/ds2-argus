@@ -432,6 +432,7 @@ export function AskPanel({
         </div>
       </header>
 
+      {view === "farmer" && <div id="argus-board" />}
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-4">
           {/* The agent comes first in both views; the live feed sits under the answer. */}

@@ -31,6 +31,9 @@ export function AlertsFeed({
   onArea?: (area: string) => void;
 }) {
   const [feed, setFeed] = useState<Feed>();
+  // The farmer board renders full width above the page columns (see ask-panel's #argus-board).
+  const [boardSlot, setBoardSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setBoardSlot(document.getElementById("argus-board")), [view]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
   const [nextCheck, setNextCheck] = useState(() => Date.now() + REFRESH_MS);
@@ -158,6 +161,7 @@ export function AlertsFeed({
               area={area}
               onAsk={onAsk}
               disabled={disabled}
+              target={boardSlot}
             />
           ) : (
             <LiveStrip

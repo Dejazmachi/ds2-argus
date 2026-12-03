@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CloudRain,
   Droplets,
@@ -81,6 +82,7 @@ export function MissionBoard({
   area,
   onAsk,
   disabled,
+  target,
 }: {
   levels: Level[];
   rain: Forecast[];
@@ -89,6 +91,8 @@ export function MissionBoard({
   area?: string;
   onAsk?: (q: string) => void;
   disabled?: boolean;
+  /** Where to draw the board; inline when not given. */
+  target?: HTMLElement | null;
 }) {
   const now = useNow();
   const [timing] = useStored<string>("argus.timing", "normal");
@@ -138,10 +142,10 @@ export function MissionBoard({
           sub: "No field needs water right now",
         };
 
-  return (
+  const board = (
     <section
       aria-label="Today at a glance"
-      className="mb-3 overflow-hidden rounded-3xl bg-[#0b1220] p-4 text-white shadow-lg ring-1 ring-black/10 sm:p-5"
+      className="mt-6 overflow-hidden rounded-3xl bg-[#0b1220] p-4 text-white shadow-lg ring-1 ring-black/10 dark:ring-white/15 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/70">
         <span className="flex items-center gap-2 font-semibold uppercase tracking-widest">
@@ -171,7 +175,7 @@ export function MissionBoard({
         </span>
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1.15fr_1fr]">
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col justify-between rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-widest text-white/60">
@@ -200,7 +204,11 @@ export function MissionBoard({
 
           <div className="mt-5">
             <p className="text-[11px] font-semibold uppercase tracking-widest text-white/60">
-              {next ? "Next field gets thirsty in" : "Next field gets thirsty"}
+              {next
+                ? "Next field gets thirsty in"
+                : thirstyNow > 0
+                  ? "After these"
+                  : "Next field gets thirsty"}
             </p>
             {t ? (
               <>
@@ -228,14 +236,16 @@ export function MissionBoard({
                 </p>
               </>
             ) : (
-              <p className="mt-1 text-2xl font-bold" style={{ color: C.green }}>
-                Not soon. No field is drying fast.
+              <p className="mt-1 text-2xl font-bold text-white/85">
+                {thirstyNow > 0
+                  ? "No other field is close to dry."
+                  : "Not soon. No field is drying fast."}
               </p>
             )}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2">
           <Tile
             Icon={Droplets}
             hint="Fields whose soil sensor says the soil is past your watering line (set it in Today's plan)."
@@ -323,4 +333,5 @@ export function MissionBoard({
       )}
     </section>
   );
+  return target ? createPortal(board, target) : board;
 }
