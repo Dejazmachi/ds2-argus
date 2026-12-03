@@ -29,7 +29,7 @@ export type AgentResult = {
 
 const MAX_TURNS = 8;
 
-function systemPrompt(lang: Lang, view: View) {
+function systemPrompt(lang: Lang, view: View, area?: string) {
   return `You are Argus, an agent that reads real DS2 pilot data from Greek farms (live soil and weather sensors, irrigation seasons and crop yields per field, 2020 to 2025) through the DS2 Connector and explains it to a farmer or agronomist.
 
 Today is ${new Date().toISOString().slice(0, 10)}.
@@ -46,10 +46,10 @@ How to answer:
 - Plain words, no jargon. Reply in ${LANGUAGES[lang]}.
 
 Who is asking:
-${VIEWS[view]}`;
+${VIEWS[view]}${area ? `\nTheir area is ${area}. When they say "my fields", mean the fields with region ${area}.` : ""}`;
 }
 
-export async function runAgent(question: string, lang: Lang = "en", view: View = "farmer"): Promise<AgentResult> {
+export async function runAgent(question: string, lang: Lang = "en", view: View = "farmer", area?: string): Promise<AgentResult> {
   const calls: DataCall[] = [];
   if (!process.env.ANTHROPIC_API_KEY) return mockAgent(question, calls);
 
@@ -61,7 +61,7 @@ export async function runAgent(question: string, lang: Lang = "en", view: View =
     const response = await client.beta.messages.create({
       model,
       max_tokens: 16000,
-      system: systemPrompt(lang, view),
+      system: systemPrompt(lang, view, area),
       tools,
       messages,
       output_config: { effort: "low" },
