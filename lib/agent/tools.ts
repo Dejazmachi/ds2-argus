@@ -1,0 +1,129 @@
+// The general tools the model can pick from. No question is hardcoded: the model decides which
+// datasets to read. Every call is logged so the screen can show its evidence.
+import type Anthropic from "@anthropic-ai/sdk";
+import { connectorMode, getRows, listDatasets } from "@/lib/ds2/connector";
+import type { DataCall, Query, Row } from "@/lib/ds2/types";
+
+export const tools: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "list_datasets",
+    description:
+      "List the DS2 pilot datasets available through the Connector: id, pilot, fields with units, and what is normal. Call this first when you are not sure which dataset answers the question.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "get_data",
+    description:
+      "Read rows from one dataset. Use filters to narrow by an exact column value (for example field_id) and from/to (ISO timestamps) for a time window. Returns at most `limit` rows, newest last.",
+    input_schema: {
+      type: "object",
+      properties: {
+        dataset: { type: "string", description: "Dataset id from list_datasets" },
+        where: {
+          type: "object",
+          description: "Exact-match filters, column name to value",
+          additionalProperties: { type: ["string", "number"] },
+        },
+        from: { type: "string", description: "ISO timestamp, inclusive" },
+        to: { type: "string", description: "ISO timestamp, inclusive" },
+        limit: { type: "integer", description: "Max rows, default 50" },
+      },
+      required: ["dataset"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "summarise",
+    description:
+      "Summarise one numeric column of a dataset over a time window: min, max, mean, latest value and time, and the trend. Cheaper than get_data for long periods.",
+    input_schema: {
+      type: "object",
+      properties: {
+        dataset: { type: "string" },
+        column: { type: "string", description: "Numeric column to summarise" },
+        where: { type: "object", additionalProperties: { type: ["string", "number"] } },
+        from: { type: "string" },
+        to: { type: "string" },
+      },
+      required: ["dataset", "column"],
+      additionalProperties: false,
+    },
+  },
+];
+
+type Input = { dataset?: string; column?: string } & Query;
+
+export async function runTool(name: string, input: Input, log: DataCall[]): Promise<unknown> {
+  const started = Date.now();
+  const call: DataCall = {
+    tool: name,
+    dataset: input.dataset,
+    params: input,
+    source: connectorMode(),
+    rows: 0,
+    ms: 0,
+    preview: [],
+  };
+  try {
+    const result = await dispatch(name, input, call);
+    return result;
+  } catch (err) {
+    call.error = err instanceof Error ? err.message : String(err);
+    throw err;
+  } finally {
+    call.ms = Date.now() - started;
+    log.push(call);
+  }
+}
+
+async function dispatch(name: string, input: Input, call: DataCall) {
+  const query: Query = { from: input.from, to: input.to, where: input.where, limit: input.limit };
+
+  if (name === "list_datasets") {
+    const datasets = await listDatasets();
+    call.rows = datasets.length;
+    return datasets;
+  }
+
+  if (name === "get_data") {
+    const rows = await getRows(need(input.dataset, "dataset"), { ...query, limit: query.limit ?? 50 });
+    call.rows = rows.length;
+    call.preview = rows.slice(-5);
+    return rows;
+  }
+
+  if (name === "summarise") {
+    const column = need(input.column, "column");
+    const rows = await getRows(need(input.dataset, "dataset"), { ...query, limit: 10_000 });
+    call.rows = rows.length;
+    call.preview = rows.slice(-5);
+    return summarise(rows, column);
+  }
+
+  throw new Error(`Unknown tool ${name}`);
+}
+
+function need(value: string | undefined, what: string) {
+  if (!value) throw new Error(`Missing ${what}`);
+  return value;
+}
+
+function summarise(rows: Row[], column: string) {
+  const values = rows.map((r) => Number(r[column])).filter((v) => Number.isFinite(v));
+  if (!values.length) return { column, count: 0, note: "No numeric values in this window." };
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const half = Math.floor(values.length / 2) || 1;
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
+  const change = avg(values.slice(-half)) - avg(values.slice(0, half));
+  const last = rows[rows.length - 1];
+  return {
+    column,
+    count: values.length,
+    min: Math.min(...values),
+    max: Math.max(...values),
+    mean: Math.round(mean * 100) / 100,
+    latest: values[values.length - 1],
+    latest_row: last,
+    trend: Math.abs(change) < 0.05 * Math.abs(mean || 1) ? "flat" : change > 0 ? "rising" : "falling",
+  };
+}

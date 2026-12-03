@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // One self-contained server for the Docker image (runs on the DS2 IDT cluster).
+  output: "standalone",
 };
 
 export default nextConfig;

@@ -17,9 +17,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <Link href="/" className="font-semibold">
               {product.name}
             </Link>
-            <Link href="/demo" className="text-sm text-muted-foreground hover:text-foreground">
-              Demo
-            </Link>
+            <span className="text-sm text-muted-foreground">Reads DS2 pilot data through the Connector</span>
           </nav>
         </header>
         {children}
