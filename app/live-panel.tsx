@@ -30,8 +30,17 @@ function countdown(ms: number) {
   return h >= 48 ? `in ${Math.round(h / 24)} days` : `in ${h}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
 }
 
+/** "Water today", "Water in about 9 hours", "Water in about 3 days" */
+function plainDue(ms: number) {
+  if (ms <= 0) return "Water now";
+  const h = ms / 3_600_000;
+  if (h < 1) return "Water within the hour";
+  if (h < 36) return `Water in about ${Math.round(h)} hours`;
+  return `Water in about ${Math.round(h / 24)} days`;
+}
+
 /** "Live · 261 fields · 52 of 60 sensors reporting · newest reading 11:00 · next check in 0:42" */
-export function LiveStrip({ live, nextCheck, refreshing }: { live?: Live; nextCheck: number; refreshing: boolean }) {
+export function LiveStrip({ live, nextCheck, refreshing, simple }: { live?: Live; nextCheck: number; refreshing: boolean; simple?: boolean }) {
   const now = useNow();
   const left = Math.max(0, Math.ceil((nextCheck - now) / 1000));
   return (
@@ -43,7 +52,12 @@ export function LiveStrip({ live, nextCheck, refreshing }: { live?: Live; nextCh
         </span>
         Live
       </span>
-      {live && (
+      {live && simple && (
+        <span>
+          Watching {live.fields} fields · last reading {clock(live.newest)}
+        </span>
+      )}
+      {live && !simple && (
         <>
           <span>{live.fields} fields</span>
           <span>
@@ -60,7 +74,7 @@ export function LiveStrip({ live, nextCheck, refreshing }: { live?: Live; nextCh
 }
 
 /** Fields getting drier, with a live countdown to when their trend crosses the dry line. */
-export function WateringWatch({ watch, onAsk, disabled }: { watch: Watch[]; onAsk: (q: string) => void; disabled?: boolean }) {
+export function WateringWatch({ watch, onAsk, disabled, simple }: { watch: Watch[]; onAsk: (q: string) => void; disabled?: boolean; simple?: boolean }) {
   const now = useNow();
   if (!watch.length) return null;
   return (
@@ -69,6 +83,9 @@ export function WateringWatch({ watch, onAsk, disabled }: { watch: Watch[]; onAs
         <Droplets className="h-4 w-4 text-sky-600 dark:text-sky-400" aria-hidden /> Watering watch
       </p>
       <p className="mb-2 text-xs text-muted-foreground">
+        {simple ? "Fields that will need water soon, soonest first. A guess from how fast they are drying." : null}
+      </p>
+      <p className={simple ? "hidden" : "mb-2 text-xs text-muted-foreground"}>
         Fields still below the dry line of {watch[0].limit} {watch[0].unit} but drying. The countdown follows the last 24 hours&apos; trend, so treat it as an estimate.
       </p>
       <ul className="divide-y divide-border">
@@ -77,13 +94,15 @@ export function WateringWatch({ watch, onAsk, disabled }: { watch: Watch[]; onAs
             <span className="min-w-0">
               <span className="font-medium">{w.field}</span>
               {w.region && <span className="text-muted-foreground"> ({w.region})</span>}
-              <span className="block text-xs text-muted-foreground">
+              <span className={simple ? "hidden" : "block text-xs text-muted-foreground"}>
                 soil dryness {w.value} {w.unit}, rising {w.perHour} {w.unit}/hour
                 {w.sharedWith ? ` · ${w.sharedWith} more fields on this sensor` : ""}
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-2">
-              <span className="font-mono text-xs tabular-nums">{countdown(Date.parse(w.dueAt) - now)}</span>
+              <span className={simple ? "text-sm font-medium" : "font-mono text-xs tabular-nums"}>
+                {simple ? plainDue(Date.parse(w.dueAt) - now) : countdown(Date.parse(w.dueAt) - now)}
+              </span>
               <Button
                 variant="outline"
                 className="px-2 py-1 text-xs"

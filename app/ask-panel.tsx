@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { FlaskConical, Sprout } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -17,10 +20,22 @@ const LANGS = [
   { code: "ro", label: "Română" },
 ];
 
+export type View = "farmer" | "scientist";
+
+/** Plain names for each tool, for the farmer view. */
+const STEP: Record<string, string> = {
+  list_datasets: "Looked up the farm data",
+  get_data: "Read the readings",
+  summarise: "Summed up the readings",
+  quality_check: "Checked the sensors",
+  compare: "Compared two sets",
+};
+
 type Result = { answer: string; calls: DataCall[]; model: string; mode: string; source: string };
 
-export function AskPanel({ examples, source }: { examples: string[]; source: "connector" | "sample" }) {
-  const [question, setQuestion] = useState(examples[0] ?? "");
+export function AskPanel({ examples, source }: { examples: Record<View, string[]>; source: "connector" | "sample" }) {
+  const [view, setView] = useState<View>("farmer");
+  const [question, setQuestion] = useState(examples.farmer[0] ?? "");
   const [lang, setLang] = useState("en");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -36,7 +51,7 @@ export function AskPanel({ examples, source }: { examples: string[]; source: "co
       const res = await fetch("/api/ask", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question: q, lang }),
+        body: JSON.stringify({ question: q, lang, view }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
@@ -58,8 +73,33 @@ export function AskPanel({ examples, source }: { examples: string[]; source: "co
     <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_22rem]">
       <div className="space-y-4">
         <Card>
+          <div className="mb-4 inline-flex rounded-lg border border-border p-0.5" role="tablist" aria-label="View">
+            {(
+              [
+                ["farmer", "Farmer", Sprout, "Simple answers and actions"],
+                ["scientist", "Scientist", FlaskConical, "Numbers, tables and method"],
+              ] as const
+            ).map(([v, label, Icon, hint]) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={view === v}
+                title={hint}
+                onClick={() => {
+                  setView(v);
+                  setResult(undefined);
+                  setQuestion(examples[v][0] ?? "");
+                }}
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm ${
+                  view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden /> {label}
+              </button>
+            ))}
+          </div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="mb-0">Ask Argus</CardTitle>
+            <CardTitle className="mb-0">{view === "farmer" ? "Ask about your fields" : "Explore the pilot data"}</CardTitle>
             <div className="flex items-center gap-2">
               <Badge>{source === "connector" ? "Live: DS2 Connector" : "Sample data"}</Badge>
               <select
@@ -91,7 +131,7 @@ export function AskPanel({ examples, source }: { examples: string[]; source: "co
             <Button onClick={() => ask()} disabled={busy || !question.trim()}>
               Ask
             </Button>
-            {examples.map((ex) => (
+            {examples[view].map((ex) => (
               <button
                 key={ex}
                 onClick={() => ask(ex)}
@@ -121,33 +161,44 @@ export function AskPanel({ examples, source }: { examples: string[]; source: "co
 
         {result && (
           <Card>
-            <p className="text-xl font-semibold">{headline}</p>
+            <p className={view === "farmer" ? "text-2xl font-semibold" : "text-xl font-semibold"}>{headline.replace(/\*\*/g, "")}</p>
             {rest.join("\n").trim() && (
-              <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">{rest.join("\n").trim()}</p>
+              <div className={`answer mt-3 leading-relaxed ${view === "farmer" ? "text-base" : "text-sm"}`}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{rest.join("\n").trim()}</ReactMarkdown>
+              </div>
             )}
-            {charted?.series && <SeriesChart series={charted.series} unit={charted.series[0]?.unit} title={chartTitle} />}
+            {charted?.series && view === "scientist" && (
+              <SeriesChart series={charted.series} unit={charted.series[0]?.unit} title={chartTitle} />
+            )}
             <p className="mt-4 text-xs text-muted-foreground">
               Answered by {result.model} from {result.calls.length} data calls ({result.source === "connector" ? "live Connector" : "sample data"}).
             </p>
           </Card>
         )}
 
-        <AlertsFeed onAsk={(q) => ask(q)} disabled={busy} />
+        <AlertsFeed onAsk={(q) => ask(q)} disabled={busy} view={view} />
       </div>
 
       <Card className="h-fit">
-        <CardTitle>Data used</CardTitle>
+        <CardTitle>{view === "farmer" ? "How Argus knows" : "Data used"}</CardTitle>
         {!result && !busy && <p className="text-sm text-muted-foreground">Ask a question to see every data call Argus makes.</p>}
         {busy && <Loading label="Waiting for data calls..." />}
         <ol className="space-y-3">
           {result?.calls.map((c, i) => (
             <li key={i} className="rounded-lg border border-border p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono font-medium">
-                  {c.tool}
-                  {c.dataset ? ` · ${c.dataset}` : ""}
-                </span>
-                <span className="text-muted-foreground">{c.ms} ms</span>
+                {view === "farmer" ? (
+                  <span className="font-medium">
+                    {STEP[c.tool] ?? c.tool}
+                    {c.dataset ? `: ${c.dataset}` : ""}
+                  </span>
+                ) : (
+                  <span className="font-mono font-medium">
+                    {c.tool}
+                    {c.dataset ? ` · ${c.dataset}` : ""}
+                  </span>
+                )}
+                {view === "scientist" && <span className="text-muted-foreground">{c.ms} ms</span>}
               </div>
               <p className="mt-1 text-muted-foreground">
                 {c.error ? `Failed: ${c.error}` : `${c.rows} rows from ${c.source === "connector" ? "the Connector" : "sample data"}`}

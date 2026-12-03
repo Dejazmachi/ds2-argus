@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/loading";
 import type { Feed } from "@/lib/agent/alerts";
 import { LiveStrip, RegionMap, WateringWatch } from "./live-panel";
+import { FieldsGlance } from "./fields-glance";
 
 const REFRESH_MS = 60_000;
 
-export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; disabled?: boolean }) {
+export function AlertsFeed({ onAsk, disabled, view = "farmer" }: { onAsk: (q: string) => void; disabled?: boolean; view?: "farmer" | "scientist" }) {
   const [feed, setFeed] = useState<Feed>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
@@ -53,8 +54,9 @@ export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; di
 
       {feed && (
         <>
-          <LiveStrip live={feed.live} nextCheck={nextCheck} refreshing={busy} />
-          <WateringWatch watch={feed.watch ?? []} onAsk={onAsk} disabled={disabled} />
+          <LiveStrip live={feed.live} nextCheck={nextCheck} refreshing={busy} simple={view === "farmer"} />
+          <FieldsGlance levels={feed.levels ?? []} unit={feed.scale?.unit} simple={view === "farmer"} onAsk={onAsk} />
+          <WateringWatch watch={feed.watch ?? []} onAsk={onAsk} disabled={disabled} simple={view === "farmer"} />
           <RegionMap regions={feed.regions ?? []} />
           <p className="mb-3 text-xs text-muted-foreground">
             Checked {feed.checked.length} datasets
@@ -62,7 +64,7 @@ export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; di
             {feed.alerts.length === 0 && " Nothing needs attention."}
           </p>
           <ul className="space-y-2">
-            {feed.alerts.map((a, i) => (
+            {feed.alerts.filter((a) => view === "scientist" || a.level === "warning").map((a, i) => (
               <li key={i} className="flex gap-3 rounded-lg border border-border p-3">
                 {a.level === "warning" ? (
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-label="Warning" />
@@ -70,11 +72,13 @@ export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; di
                   <Database className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Data problem" />
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{a.title}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {a.pilot} · {a.datasetName}
-                  </p>
-                  <p className="mt-1 text-sm">{a.why}</p>
+                  <p className="text-sm font-medium">{view === "farmer" ? a.simple ?? a.title : a.title}</p>
+                  {view === "scientist" && (
+                    <p className="text-xs text-muted-foreground">
+                      {a.pilot} · {a.datasetName}
+                    </p>
+                  )}
+                  <p className="mt-1 text-sm">{view === "farmer" ? a.simpleWhy ?? a.why : a.why}</p>
                 </div>
                 <Button variant="outline" className="h-fit shrink-0 px-2 py-1 text-xs" onClick={() => onAsk(a.ask)} disabled={disabled}>
                   Ask Argus
@@ -82,6 +86,11 @@ export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; di
               </li>
             ))}
           </ul>
+          {view === "farmer" && feed.alerts.some((a) => a.level === "data") && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Some sensors are sending readings Argus doesn&apos;t trust ({feed.alerts.filter((a) => a.level === "data").length} problems). Switch to Scientist to see them.
+            </p>
+          )}
         </>
       )}
     </Card>

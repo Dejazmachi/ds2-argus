@@ -7,6 +7,18 @@ import { runTool, tools } from "./tools";
 
 export const LANGUAGES = { en: "English", el: "Greek", sl: "Slovenian", ro: "Romanian" } as const;
 export type Lang = keyof typeof LANGUAGES;
+export type View = "farmer" | "scientist";
+
+const VIEWS: Record<View, string> = {
+  farmer: `The person is a farmer on a phone in the field. Keep it very simple:
+- First line: the action in a few words ("Yes, water field DG10.1 today." / "No need to water." / "Check the sensor first.").
+- Then at most 3 short sentences in everyday words. No percentages, no tables, no column names, no units they wouldn't use. Say "very dry", "a bit dry", "fine", "wet" instead of numbers. If one number really helps, give just one, in words a farmer uses.
+- If you can't tell, say what to do instead (for example "feel the soil by hand").`,
+  scientist: `The person is an agronomist or data scientist exploring the data. Be precise:
+- First line: the direct answer.
+- Then the evidence with exact numbers, units, dates and dataset ids. Use a short Markdown table when you compare fields or years.
+- Say how you computed things, how many readings you used, and the caveats (shared sensors, off-scale readings, small samples).`,
+};
 
 export type AgentResult = {
   answer: string;
@@ -17,7 +29,7 @@ export type AgentResult = {
 
 const MAX_TURNS = 8;
 
-function systemPrompt(lang: Lang) {
+function systemPrompt(lang: Lang, view: View) {
   return `You are Argus, an agent that reads real DS2 pilot data from Greek farms (live soil and weather sensors, irrigation seasons and crop yields per field, 2020 to 2025) through the DS2 Connector and explains it to a farmer or agronomist.
 
 Today is ${new Date().toISOString().slice(0, 10)}.
@@ -31,10 +43,13 @@ How to answer:
 - Then 2 to 4 short sentences: why, with the actual readings, their time, and the dataset they came from, and what's normal for comparison.
 - If the data is missing, stale, or can't answer the question, say "I can't tell" and explain why. Run quality_check when a reading looks odd.
 - Prefer summarise or compare over get_data for trends: they also draw the chart the user sees.
-- Plain words, no jargon. Reply in ${LANGUAGES[lang]}.`;
+- Plain words, no jargon. Reply in ${LANGUAGES[lang]}.
+
+Who is asking:
+${VIEWS[view]}`;
 }
 
-export async function runAgent(question: string, lang: Lang = "en"): Promise<AgentResult> {
+export async function runAgent(question: string, lang: Lang = "en", view: View = "farmer"): Promise<AgentResult> {
   const calls: DataCall[] = [];
   if (!process.env.ANTHROPIC_API_KEY) return mockAgent(question, calls);
 
@@ -46,7 +61,7 @@ export async function runAgent(question: string, lang: Lang = "en"): Promise<Age
     const response = await client.beta.messages.create({
       model,
       max_tokens: 16000,
-      system: systemPrompt(lang),
+      system: systemPrompt(lang, view),
       tools,
       messages,
       output_config: { effort: "low" },

@@ -3,7 +3,7 @@
 import { getRows, listDatasets } from "@/lib/ds2/connector";
 import { colName, limitIssues, qualityIssues, type Issue } from "@/lib/ds2/quality";
 import type { Dataset, Pilot } from "@/lib/ds2/types";
-import { watchSensors, type Live, type Region, type Watch } from "./watch";
+import { watchSensors, type Level, type Live, type Region, type Watch } from "./watch";
 
 export type Alert = {
   level: "warning" | "data";
@@ -13,9 +13,31 @@ export type Alert = {
   datasetName: string;
   pilot: Pilot;
   ask: string;
+  /** Short everyday-words versions for the farmer view. */
+  simple?: string;
+  simpleWhy?: string;
 };
 
-export type Feed = { alerts: Alert[]; checked: string[]; failed: string[]; live?: Live; watch: Watch[]; regions: Region[] };
+/** What a limit crossing means for a farmer, by column. */
+function farmerWords(column: string): { many: (n: number) => string; one: string; action: string } {
+  const c = column.toLowerCase();
+  if (c === "watermark") return { many: (n) => `${n} fields have dry soil`, one: "dry soil, water soon", action: "Water these first." };
+  if (c === "water_met_pct")
+    return { many: (n) => `${n} fields got more water than they needed`, one: "got more water than it needed", action: "Next season they can be watered less." };
+  if (c === "pm10") return { many: (n) => `Dusty air in ${n} places`, one: "dusty air", action: "Avoid spraying in strong wind." };
+  return { many: (n) => `${n} places need a look`, one: "needs a look", action: "Ask Argus for details." };
+}
+
+export type Feed = {
+  alerts: Alert[];
+  checked: string[];
+  failed: string[];
+  live?: Live;
+  watch: Watch[];
+  regions: Region[];
+  levels: Level[];
+  scale?: { limit: number; max?: number; unit?: string };
+};
 
 export async function computeAlerts(): Promise<Feed> {
   const datasets = await listDatasets();
@@ -44,7 +66,7 @@ export async function computeAlerts(): Promise<Feed> {
       (a.level === b.level ? 0 : a.level === "warning" ? -1 : 1) ||
       pilotOrder.indexOf(a.pilot) - pilotOrder.indexOf(b.pilot),
   );
-  return { alerts, checked, failed, live: sensorWatch?.live, watch: sensorWatch?.watch ?? [], regions: sensorWatch?.regions ?? [] };
+  return { alerts, checked, failed, live: sensorWatch?.live, watch: sensorWatch?.watch ?? [], regions: sensorWatch?.regions ?? [], levels: sensorWatch?.levels ?? [], scale: sensorWatch?.scale };
 }
 
 /** Up to 3 places get their own alert; more than that become one alert that names the worst five. */
@@ -61,8 +83,13 @@ async function limitAlerts(d: Dataset, issues: Issue[], all: Dataset[]): Promise
     const worst = [...list].sort((a, b) => (limit?.below !== undefined ? Number(a.value) - Number(b.value) : Number(b.value) - Number(a.value)));
     const unit = d.fields.find((f) => f.name === column)?.unit ?? "";
     const top = worst.slice(0, 5).map((i) => `${i.where} ${i.value}${unit === "%" ? "%" : ` ${unit}`}`);
+    const words = farmerWords(column);
+    const names = worst.slice(0, 3).map((i) => i.where?.replace(/^field /, "") ?? "");
+    const fields = list.reduce((n, i) => n + 1 + (i.shared ?? 0), 0);
     out.push({
       level: "warning",
+      simple: words.many(fields),
+      simpleWhy: `Worst: ${names.join(", ")}${list.length > 3 ? " and others" : ""}. ${words.action}`,
       title: `${places(list)}: ${colName(d, column)}, ${limit?.meaning ?? "past its limit"}`,
       why: `Worst first: ${top.join(", ")}${list.length > 5 ? `, and ${list.length - 5} more` : ""}.`,
       dataset: d.id,
@@ -84,8 +111,11 @@ async function limitAlert(d: Dataset, issue: Issue, all: Dataset[]): Promise<Ale
     const rain = forecast.reduce((sum, r) => sum + Number(r.rain ?? 0), 0);
     if (forecast.length) why += ` Rain forecast for the next ${forecast.length} days: ${Math.round(rain * 10) / 10} mm.`;
   }
+  const words = farmerWords(issue.column ?? "");
   return {
     level: "warning",
+    simple: `${cap(issue.where ?? d.name)}: ${words.one}`,
+    simpleWhy: words.action,
     title: `${cap(issue.where ?? d.name)}: ${colName(d, issue.column ?? "")} ${issue.value}${unit === "%" ? "%" : ` ${unit}`}`,
     why,
     dataset: d.id,

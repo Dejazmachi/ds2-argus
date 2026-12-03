@@ -17,6 +17,8 @@ export type Watch = {
   dueAt: string;
   sharedWith: number;
 };
+/** Latest soil reading per sensor, for the level gauges. Value null means off the scale (no real reading). */
+export type Level = { field: string; region?: string; value: number | null; sharedWith: number };
 export type Region = { region: string; fields: number; dry: number; offscale: number; ok: number; lat: number; lng: number };
 
 /** Approximate centres of the Greek regional units in the pilot data (the data gives regions, not field coordinates). */
@@ -46,7 +48,10 @@ function watchedColumn(dataset: Dataset) {
   return { column: limit.column, limit: limit.above!, max: field?.max, unit: field?.unit };
 }
 
-export function watchSensors(dataset: Dataset, rows: Row[]): { live: Live; watch: Watch[]; regions: Region[] } | undefined {
+export function watchSensors(
+  dataset: Dataset,
+  rows: Row[],
+): { live: Live; watch: Watch[]; regions: Region[]; levels: Level[]; scale: { limit: number; max?: number; unit?: string } } | undefined {
   const watched = watchedColumn(dataset);
   const t = dataset.timeField;
   const g = dataset.groupField;
@@ -62,6 +67,7 @@ export function watchSensors(dataset: Dataset, rows: Row[]): { live: Live; watch
   const regions = new Map<string, Region>();
   const bySensor = new Map<string, Watch>();
   const watch: Watch[] = [];
+  const levels = new Map<string, Level>();
 
   for (const [place, placeRows] of byPlace) {
     const sorted = placeRows.sort((a, b) => String(a[t]).localeCompare(String(b[t])));
@@ -76,6 +82,20 @@ export function watchSensors(dataset: Dataset, rows: Row[]): { live: Live; watch
       .filter((p) => newest - p.x <= 24 * HOUR);
     const latestRaw = Number(last[watched.column]);
     const region = last.region ? String(last.region) : undefined;
+
+    // One gauge per sensor, only for places that report this column at all.
+    if (Number.isFinite(latestRaw) && newest - Date.parse(String(last[t])) <= 6 * HOUR) {
+      const key = last.soil_sensor ? String(last.soil_sensor) : place;
+      const seen = levels.get(key);
+      if (seen) seen.sharedWith++;
+      else
+        levels.set(key, {
+          field: String(last.field ?? place),
+          region,
+          value: watched.max !== undefined && latestRaw >= watched.max ? null : Math.round(latestRaw * 10) / 10,
+          sharedWith: 0,
+        });
+    }
 
     // Region summary for the map.
     const centre = centreOf(region);
@@ -123,6 +143,8 @@ export function watchSensors(dataset: Dataset, rows: Row[]): { live: Live; watch
     live: { dataset: dataset.name, fields: byPlace.size, sensors: sensors.size, reporting: reporting.size, newest: new Date(newest).toISOString() },
     watch: watch.slice(0, 6),
     regions: [...regions.values()].sort((a, b) => b.fields - a.fields),
+    levels: [...levels.values()],
+    scale: { limit: watched.limit, max: watched.max, unit: watched.unit },
   };
 }
 
