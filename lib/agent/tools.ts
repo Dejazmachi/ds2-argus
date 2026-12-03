@@ -2,7 +2,7 @@
 // datasets to read. Every call is logged so the screen can show its evidence.
 import type Anthropic from "@anthropic-ai/sdk";
 import { connectorMode, getRows, listDatasets } from "@/lib/ds2/connector";
-import { dailySeries, limitIssues, qualityIssues } from "@/lib/ds2/quality";
+import { colName, dailySeries, limitIssues, qualityIssues } from "@/lib/ds2/quality";
 import type { DataCall, Dataset, Query, Row } from "@/lib/ds2/types";
 
 export const tools: Anthropic.Beta.BetaTool[] = [
@@ -136,6 +136,9 @@ async function dispatch(name: string, input: Input, call: DataCall) {
     call.preview = rows.slice(-5);
     const groupFixed = dataset.groupField && input.where?.[dataset.groupField] !== undefined;
     call.series = dailySeries(dataset, rows, column, !groupFixed);
+    const unit = dataset.fields.find((f) => f.name === column)?.unit;
+    const yearly = (dataset.cadenceHours ?? 24) > 24 * 300;
+    call.chartTitle = `${cap(colName(dataset, column))}${unit ? ` (${unit})` : ""}, ${yearly ? "by year" : "daily average"}, ${dataset.name}`;
     return { ...summarise(rows, column), normal: dataset.normal };
   }
 
@@ -194,4 +197,8 @@ function summarise(rows: Row[], column: string) {
     latest_row: last,
     trend: Math.abs(change) < 0.05 * Math.abs(mean || 1) ? "flat" : change > 0 ? "rising" : "falling",
   };
+}
+
+function cap(s: string) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
