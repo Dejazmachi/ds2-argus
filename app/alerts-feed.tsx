@@ -17,12 +17,14 @@ export function AlertsFeed({
   view = "farmer",
   area = "",
   onAreas,
+  onArea,
 }: {
   onAsk: (q: string) => void;
   disabled?: boolean;
   view?: "farmer" | "scientist";
   area?: string;
   onAreas?: (areas: string[]) => void;
+  onArea?: (area: string) => void;
 }) {
   const [feed, setFeed] = useState<Feed>();
   const [error, setError] = useState<string>();
@@ -60,8 +62,8 @@ export function AlertsFeed({
         <CardTitle className="mb-0">
           {view === "farmer"
             ? area
-              ? `Fields in ${area}`
-              : "All fields"
+              ? `Your ${area} fields`
+              : "All your fields"
             : "Argus is watching"}
         </CardTitle>
         <Button
@@ -75,7 +77,15 @@ export function AlertsFeed({
         </Button>
       </div>
 
-      {busy && !feed && <Loading label="Checking every dataset..." />}
+      {busy && !feed && (
+        <Loading
+          label={
+            view === "farmer"
+              ? "Checking your fields..."
+              : "Checking every dataset..."
+          }
+        />
+      )}
       {error && (
         <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
       )}
@@ -88,6 +98,14 @@ export function AlertsFeed({
             refreshing={busy}
             simple={view === "farmer"}
           />
+          {view === "farmer" && (
+            <RegionMap
+              regions={feed.regions ?? []}
+              area={area}
+              simple
+              onSelect={(r) => onArea?.(r === area ? "" : r)}
+            />
+          )}
           <FieldsGlance
             levels={(feed.levels ?? []).filter(
               (l) => !area || l.region === area,
@@ -155,16 +173,15 @@ export function AlertsFeed({
                     onClick={() => onAsk(a.ask)}
                     disabled={disabled}
                   >
-                    Ask Argus
+                    {view === "farmer" ? "What should I do?" : "Ask Argus"}
                   </Button>
                 </li>
               ))}
           </ul>
           {view === "farmer" && feed.alerts.some((a) => a.level === "data") && (
             <p className="mt-3 text-xs text-muted-foreground">
-              Some sensors are sending readings Argus doesn&apos;t trust (
-              {feed.alerts.filter((a) => a.level === "data").length} problems).
-              Switch to Scientist to see them.
+              A few sensors may need a look, because some of their readings
+              don&apos;t make sense. The Scientist view has the details.
             </p>
           )}
         </>

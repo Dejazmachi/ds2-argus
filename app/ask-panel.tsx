@@ -3,7 +3,16 @@
 import { useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { FlaskConical, Sprout } from "lucide-react";
+import {
+  Calculator,
+  Check,
+  FlaskConical,
+  GitCompare,
+  Search,
+  ShieldCheck,
+  Sprout,
+  TriangleAlert,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -22,14 +31,58 @@ const LANGS = [
 
 export type View = "farmer" | "scientist";
 
-/** Plain names for each tool, for the farmer view. */
-const STEP: Record<string, string> = {
-  list_datasets: "Looked up the farm data",
-  get_data: "Read the readings",
-  summarise: "Summed up the readings",
-  quality_check: "Checked the sensors",
-  compare: "Compared two sets",
-};
+/** What a dataset is, in a farmer's words. */
+function dataNoun(dataset?: string) {
+  const d = (dataset ?? "").toLowerCase();
+  if (/irrig/.test(d)) return "watering records";
+  if (/yield|harvest|crop/.test(d)) return "harvest records";
+  if (/soil|sensor|weather/.test(d)) return "soil and weather sensors";
+  return "farm data";
+}
+
+/** One friendly line per step Argus took, for the farmer view. */
+function farmerStep(c: DataCall) {
+  const noun = dataNoun(c.dataset);
+  const n = c.rows.toLocaleString();
+  switch (c.tool) {
+    case "list_datasets":
+      return {
+        Icon: Search,
+        title: "Looked at what farm data there is",
+        detail: "Soil sensors, watering and harvests",
+      };
+    case "get_data":
+      return {
+        Icon: Search,
+        title: `Read your ${noun}`,
+        detail: `${n} readings`,
+      };
+    case "summarise":
+      return {
+        Icon: Calculator,
+        title: `Worked out the averages from your ${noun}`,
+        detail: `From ${n} readings`,
+      };
+    case "quality_check":
+      return {
+        Icon: ShieldCheck,
+        title: `Checked your ${noun} for faulty readings`,
+        detail: `Looked at ${n} readings`,
+      };
+    case "compare":
+      return {
+        Icon: GitCompare,
+        title: "Compared two sets of records",
+        detail: `${n} readings side by side`,
+      };
+    default:
+      return {
+        Icon: Search,
+        title: `Looked at your ${noun}`,
+        detail: `${n} readings`,
+      };
+  }
+}
 
 type Result = {
   answer: string;
@@ -167,6 +220,11 @@ export function AskPanel({
       </div>
       <Textarea
         rows={2}
+        placeholder={
+          view === "farmer"
+            ? "Ask anything, like: Should I water my field today?"
+            : undefined
+        }
         value={question}
         onChange={(e) => setQuestion(e.target.value)}
         onKeyDown={(e) => {
@@ -178,7 +236,7 @@ export function AskPanel({
       />
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button onClick={() => ask()} disabled={busy || !question.trim()}>
-          Ask
+          {view === "farmer" ? "Ask Argus" : "Ask"}
         </Button>
         {examples[view].map((ex) => (
           <button
@@ -209,7 +267,11 @@ export function AskPanel({
       )}
       {error && (
         <Card className="border-red-400">
-          <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+          <p className="text-sm text-red-600 dark:text-red-400">
+            {view === "farmer"
+              ? "Argus couldn't get an answer just now. Please try again in a moment."
+              : error}
+          </p>
           <Button variant="outline" className="mt-3" onClick={() => ask()}>
             Try again
           </Button>
@@ -259,6 +321,7 @@ export function AskPanel({
       view={view}
       area={area}
       onAreas={setAreas}
+      onArea={setArea}
     />
   );
 
@@ -269,7 +332,7 @@ export function AskPanel({
           {view === "farmer" ? (
             <>
               <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                Your fields today
+                {area ? `Your ${area} fields today` : "Your fields today"}
               </h1>
               <p className="mt-2 text-muted-foreground">
                 Argus checks your soil sensors every minute and tells you what
@@ -307,19 +370,10 @@ export function AskPanel({
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-4">
-          {view === "farmer" ? (
-            <>
-              {feed}
-              {askCard}
-              {answer}
-            </>
-          ) : (
-            <>
-              {askCard}
-              {answer}
-              {feed}
-            </>
-          )}
+          {/* The agent comes first in both views; the live feed sits under the answer. */}
+          {askCard}
+          {answer}
+          {feed}
         </div>
 
         <Card className="h-fit">
@@ -328,11 +382,65 @@ export function AskPanel({
           </CardTitle>
           {!result && !busy && (
             <p className="text-sm text-muted-foreground">
-              Ask a question to see every data call Argus makes.
+              {view === "farmer"
+                ? "Ask Argus a question and you'll see here what it looked at to answer you."
+                : "Ask a question to see every data call Argus makes."}
             </p>
           )}
-          {busy && <Loading label="Waiting for data calls..." />}
-          <ol className="space-y-3">
+          {busy && (
+            <Loading
+              label={
+                view === "farmer"
+                  ? "Looking at your fields..."
+                  : "Waiting for data calls..."
+              }
+            />
+          )}
+          {view === "farmer" && result && (
+            <>
+              <p className="mb-3 text-sm text-muted-foreground">
+                To answer you, Argus took {result.calls.length}{" "}
+                {result.calls.length === 1 ? "step" : "steps"}:
+              </p>
+              <ol className="space-y-3">
+                {result.calls.map((c, i) => {
+                  const s = farmerStep(c);
+                  return (
+                    <li key={i} className="flex gap-3">
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                          c.error
+                            ? "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                            : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                        }`}
+                        aria-hidden
+                      >
+                        {c.error ? (
+                          <TriangleAlert className="h-4 w-4" />
+                        ) : (
+                          <s.Icon className="h-4 w-4" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">{s.title}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {c.error
+                            ? "Couldn't reach this data, so Argus answered without it."
+                            : s.detail}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+              <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                All from the live sensors on your farms. Switch to Scientist to
+                see the raw numbers.
+              </p>
+            </>
+          )}
+          <ol className={view === "farmer" ? "hidden" : "space-y-3"}>
             {result?.calls.map((c, i) => (
               <li
                 key={i}
@@ -341,8 +449,8 @@ export function AskPanel({
                 <div className="flex items-center justify-between gap-2">
                   {view === "farmer" ? (
                     <span className="font-medium">
-                      {STEP[c.tool] ?? c.tool}
-                      {c.dataset ? `: ${c.dataset}` : ""}
+                      {c.tool}
+                      {c.dataset ? ` · ${c.dataset}` : ""}
                     </span>
                   ) : (
                     <span className="font-mono font-medium">

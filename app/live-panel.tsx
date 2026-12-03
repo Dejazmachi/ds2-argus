@@ -67,7 +67,11 @@ export function LiveStrip({ live, nextCheck, refreshing, simple }: { live?: Live
         </>
       )}
       <span className="text-muted-foreground">
-        {refreshing ? "checking now..." : `next check in 0:${String(left).padStart(2, "0")}`}
+        {refreshing
+          ? "checking now..."
+          : simple
+            ? `checks again in ${left} seconds`
+            : `next check in 0:${String(left).padStart(2, "0")}`}
       </span>
     </div>
   );
@@ -109,7 +113,7 @@ export function WateringWatch({ watch, onAsk, disabled, simple }: { watch: Watch
                 disabled={disabled}
                 onClick={() => onAsk(`Should I water field ${w.field} today?`)}
               >
-                Ask
+                {simple ? "Should I water?" : "Ask"}
               </Button>
             </span>
           </li>
@@ -120,26 +124,34 @@ export function WateringWatch({ watch, onAsk, disabled, simple }: { watch: Watch
 }
 
 /** One circle per region, sized by fields and coloured by the worst common status. */
-export function RegionMap({ regions }: { regions: Region[] }) {
+export function RegionMap({ regions, area, onSelect, simple }: { regions: Region[]; area?: string; onSelect?: (region: string) => void; simple?: boolean }) {
   if (!regions.length) return null;
   const pins = regions.map((r) => {
     const status = r.dry >= r.ok && r.dry >= r.offscale ? "dry" : r.offscale > r.ok ? "offscale" : "ok";
     return {
+      id: r.region,
+      selected: area === r.region,
       lat: r.lat,
       lng: r.lng,
       color: COLOURS[status],
       radius: 6 + Math.sqrt(r.fields) * 2,
-      label: `${r.region}: ${r.fields} fields. ${r.dry} dry, ${r.ok} fine, ${r.offscale} off the scale.`,
+      label: simple
+        ? `${r.region}: ${r.fields} fields, ${r.dry} need water. Tap to pick.`
+        : `${r.region}: ${r.fields} fields. ${r.dry} dry, ${r.ok} fine, ${r.offscale} off the scale.`,
     };
   });
   return (
     <div className="mb-3">
-      <MapView pins={pins} zoom={6} center={[39.2, 23.0]} className="h-72" />
+      <MapView pins={pins} zoom={6} center={[39.2, 23.0]} className="h-72" onSelect={onSelect} />
       <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-        <span><span style={{ color: COLOURS.dry }}>●</span> mostly dry</span>
-        <span><span style={{ color: COLOURS.ok }}>●</span> mostly fine</span>
-        <span><span style={{ color: COLOURS.offscale }}>●</span> mostly off the scale</span>
-        <span>Circles sit at each region&apos;s centre. The data gives regions, not field locations.</span>
+        <span><span style={{ color: COLOURS.dry }}>●</span> {simple ? "many need water" : "mostly dry"}</span>
+        <span><span style={{ color: COLOURS.ok }}>●</span> {simple ? "doing fine" : "mostly fine"}</span>
+        <span><span style={{ color: COLOURS.offscale }}>●</span> {simple ? "no reading" : "mostly off the scale"}</span>
+        <span>
+          {simple
+            ? "Tap a circle to see only that area. Tap it again to see everything."
+            : "Circles sit at each region's centre; the data gives regions, not field locations."}
+        </span>
       </p>
     </div>
   );

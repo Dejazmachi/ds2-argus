@@ -38,9 +38,9 @@ export function FieldsGlance({ levels, unit = "cb", simple, onAsk }: { levels: L
   return (
     <div className="mb-3 rounded-2xl border border-border p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-sm font-semibold">Fields at a glance</p>
+        <p className="text-sm font-semibold">{simple ? "How thirsty is the soil?" : "Fields at a glance"}</p>
         <p className="text-xs text-muted-foreground">
-          {total} fields · {levels.length} soil sensors
+          {simple ? `${total} fields` : `${total} fields · ${levels.length} soil sensors`}
         </p>
       </div>
 
@@ -77,7 +77,7 @@ export function FieldsGlance({ levels, unit = "cb", simple, onAsk }: { levels: L
               <button
                 onClick={() => onAsk(`Should I water field ${l.field} today?`)}
                 className="w-full rounded-xl bg-muted/50 p-3 text-left transition hover:bg-muted"
-                title={`Ask Argus about ${l.field}`}
+                title={simple ? `Tap to ask if ${l.field} needs water` : `Ask Argus about ${l.field}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate text-sm font-medium">
@@ -106,8 +106,12 @@ export function FieldsGlance({ levels, unit = "cb", simple, onAsk }: { levels: L
                 <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
                   <span>wet</span>
                   <span className="tabular-nums">
-                    {l.value === null ? "sensor off the scale" : simple ? "" : `${l.value} ${unit}`}
-                    {l.sharedWith ? `${l.value === null || !simple ? " · " : ""}+${l.sharedWith} fields` : ""}
+                    {l.value === null ? (simple ? "no reading" : "sensor off the scale") : simple ? "" : `${l.value} ${unit}`}
+                    {l.sharedWith
+                      ? simple
+                        ? `${l.value === null ? " · " : ""}and ${l.sharedWith} nearby fields`
+                        : ` · +${l.sharedWith} fields`
+                      : ""}
                   </span>
                   <span>dry</span>
                 </div>
@@ -118,7 +122,7 @@ export function FieldsGlance({ levels, unit = "cb", simple, onAsk }: { levels: L
       </ul>
       {sorted.length > 6 && (
         <button className="mt-3 text-xs text-muted-foreground underline" onClick={() => setShowAll((v) => !v)}>
-          {showAll ? "Show fewer" : `Show all ${sorted.length} sensors`}
+          {showAll ? "Show fewer" : simple ? `Show all ${sorted.length}` : `Show all ${sorted.length} sensors`}
         </button>
       )}
     </div>
