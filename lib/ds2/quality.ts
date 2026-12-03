@@ -1,0 +1,133 @@
+// Plain checks that tell a data consumer which readings not to trust, and why.
+// Shared by the quality_check tool and the alerts feed.
+import type { Dataset, Row, Series } from "./types";
+
+export type Issue = {
+  kind: "stale" | "missing" | "impossible" | "flat" | "limit";
+  where?: string;
+  column?: string;
+  detail: string;
+  time?: string;
+  value?: number | null;
+};
+
+const HOUR = 3_600_000;
+
+function numericColumns(dataset: Dataset) {
+  return dataset.fields.filter((f) => f.unit).map((f) => f.name);
+}
+
+function groups(rows: Row[], dataset: Dataset): [string, Row[]][] {
+  const key = dataset.groupField;
+  if (!key) return [["all", rows]];
+  const map = new Map<string, Row[]>();
+  for (const r of rows) {
+    const k = String(r[key] ?? "unknown");
+    map.set(k, [...(map.get(k) ?? []), r]);
+  }
+  return [...map.entries()];
+}
+
+function label(dataset: Dataset, group: string) {
+  if (!dataset.groupField || group === "all") return dataset.name;
+  return `${dataset.groupField.replace(/_id$/, "").replace(/_/g, " ")} ${group}`;
+}
+
+export function qualityIssues(dataset: Dataset, rows: Row[], now = Date.now()): Issue[] {
+  const issues: Issue[] = [];
+  const t = dataset.timeField;
+  const cols = numericColumns(dataset);
+  const measured = rows.filter((r) => Number(r.forecast ?? 0) !== 1);
+
+  if (!measured.length) {
+    return [{ kind: "missing", detail: "No readings came back for this dataset." }];
+  }
+
+  for (const [group, groupRows] of groups(measured, dataset)) {
+    const sorted = [...groupRows].sort((a, b) => String(a[t]).localeCompare(String(b[t])));
+    const last = sorted[sorted.length - 1];
+    const where = label(dataset, group);
+
+    if (dataset.cadenceHours) {
+      const ageH = (now - Date.parse(String(last[t]))) / HOUR;
+      if (ageH > dataset.cadenceHours * 2) {
+        issues.push({
+          kind: "stale",
+          where,
+          time: String(last[t]),
+          detail: `No new reading for ${Math.round(ageH / 24)} days (last one ${String(last[t]).slice(0, 10)}).`,
+        });
+      }
+    }
+
+    for (const col of cols) {
+      const values = sorted.map((r) => r[col]);
+      const missing = values.filter((v) => v === null || v === undefined || v === "").length;
+      if (missing) issues.push({ kind: "missing", where, column: col, detail: `${missing} of ${values.length} ${col} readings are empty.` });
+
+      for (const r of sorted) {
+        const v = Number(r[col]);
+        if (!Number.isFinite(v)) continue;
+        const unit = dataset.fields.find((f) => f.name === col)?.unit;
+        const impossible = (unit !== "°C" && v < 0) || (unit === "%" && v > 100);
+        if (impossible) {
+          issues.push({ kind: "impossible", where, column: col, time: String(r[t]), value: v, detail: `${col} of ${v} ${unit ?? ""} on ${String(r[t]).slice(0, 10)} can't be real.`.replace("  ", " ") });
+        }
+      }
+
+      // Zero is a normal repeat (no rain), so only other repeated values count as stuck.
+      const tail = values.slice(-4).map(Number);
+      if (tail.length === 4 && tail[0] !== 0 && tail.every((v) => Number.isFinite(v) && v === tail[0])) {
+        issues.push({ kind: "flat", where, column: col, value: tail[0], detail: `${col} has read exactly ${tail[0]} four times in a row. The sensor may be stuck.` });
+      }
+    }
+  }
+  return issues;
+}
+
+/** Latest readings that cross a dataset's limits (for example soil moisture below 25%). */
+export function limitIssues(dataset: Dataset, rows: Row[]): Issue[] {
+  const issues: Issue[] = [];
+  const t = dataset.timeField;
+  const measured = rows.filter((r) => Number(r.forecast ?? 0) !== 1);
+  for (const [group, groupRows] of groups(measured, dataset)) {
+    const last = [...groupRows].sort((a, b) => String(a[t]).localeCompare(String(b[t]))).pop();
+    if (!last) continue;
+    for (const limit of dataset.limits ?? []) {
+      const v = Number(last[limit.column]);
+      if (!Number.isFinite(v)) continue;
+      if ((limit.below !== undefined && v < limit.below) || (limit.above !== undefined && v > limit.above)) {
+        const unit = dataset.fields.find((f) => f.name === limit.column)?.unit ?? "";
+        issues.push({
+          kind: "limit",
+          where: label(dataset, group),
+          column: limit.column,
+          value: v,
+          time: String(last[t]),
+          detail: `${limit.column.replace(/_/g, " ")} is ${v}${unit === "%" ? "%" : ` ${unit}`}, ${limit.meaning}.`,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+/** Daily mean of one column, one line per group (or one line in total). */
+export function dailySeries(dataset: Dataset, rows: Row[], column: string, byGroup = true): Series[] {
+  const t = dataset.timeField;
+  const sets: [string, Row[]][] = byGroup && dataset.groupField ? groups(rows, dataset) : [["all", rows]];
+  return sets.map(([group, groupRows]) => {
+    const byDay = new Map<string, number[]>();
+    for (const r of groupRows) {
+      const v = Number(r[column]);
+      if (!Number.isFinite(v)) continue;
+      const d = String(r[t]).slice(5, 10);
+      byDay.set(d, [...(byDay.get(d) ?? []), v]);
+    }
+    const points = [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, vs]) => ({ name, value: Math.round((vs.reduce((a, b) => a + b, 0) / vs.length) * 10) / 10 }));
+    const unit = dataset.fields.find((f) => f.name === column)?.unit;
+    return { label: group === "all" ? dataset.name : label(dataset, group), unit, points };
+  });
+}

@@ -1,0 +1,80 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, Database, RefreshCw } from "lucide-react";
+import { Card, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Loading } from "@/components/loading";
+import type { Alert } from "@/lib/agent/alerts";
+
+type Feed = { alerts: Alert[]; checked: string[]; failed: string[] };
+
+export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; disabled?: boolean }) {
+  const [feed, setFeed] = useState<Feed>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(true);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const res = await fetch("/api/alerts", { cache: "no-store" });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+      setFeed(body);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't check the data.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return (
+    <Card>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <CardTitle className="mb-0">Argus is watching</CardTitle>
+        <Button variant="ghost" className="px-2 py-1 text-xs" onClick={load} disabled={busy} aria-label="Check again">
+          <RefreshCw className="h-3.5 w-3.5" /> Check again
+        </Button>
+      </div>
+
+      {busy && <Loading label="Checking every dataset..." />}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+
+      {feed && !busy && (
+        <>
+          <p className="mb-3 text-xs text-muted-foreground">
+            Checked {feed.checked.length} datasets just now
+            {feed.failed.length ? `. Couldn't reach: ${feed.failed.join(", ")}` : ""}.
+            {feed.alerts.length === 0 && " Nothing needs attention."}
+          </p>
+          <ul className="space-y-2">
+            {feed.alerts.map((a, i) => (
+              <li key={i} className="flex gap-3 rounded-lg border border-border p-3">
+                {a.level === "warning" ? (
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-label="Warning" />
+                ) : (
+                  <Database className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Data problem" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">{a.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {a.pilot} · {a.datasetName}
+                  </p>
+                  <p className="mt-1 text-sm">{a.why}</p>
+                </div>
+                <Button variant="outline" className="h-fit shrink-0 px-2 py-1 text-xs" onClick={() => onAsk(a.ask)} disabled={disabled}>
+                  Ask Argus
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}

@@ -14,7 +14,17 @@ export type Dataset = {
   fields: Field[];
   /** What "normal" means for this data, in plain words. The agent quotes it as context. */
   normal?: string;
+  /** Simple limits used by the alerts feed, for example soil moisture below 25%. */
+  limits?: Limit[];
+  /** Column that names the place a row is about (field, station). Used to group readings. */
+  groupField?: string;
+  /** Expected time between readings, in hours. Older than 2x this counts as stale. */
+  cadenceHours?: number;
 };
+
+export type Limit = { column: string; below?: number; above?: number; meaning: string };
+
+export type Series = { label: string; unit?: string; points: { name: string; value: number }[] };
 
 export type Row = Record<string, string | number | null>;
 
@@ -27,6 +37,8 @@ export type DataCall = {
   rows: number;
   ms: number;
   preview: Row[];
+  /** Readings to chart, when the call produced a time series. */
+  series?: Series[];
   error?: string;
 };
 

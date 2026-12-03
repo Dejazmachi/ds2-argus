@@ -25,7 +25,8 @@ How to answer:
 - Use the tools to read the data. Never invent a number.
 - First line: the direct answer to the question, in a few words (for example "No, don't water field 2 tomorrow.").
 - Then 2 to 4 short sentences: why, with the actual readings, their time, and the dataset they came from, and what's normal for comparison.
-- If the data is missing, stale, or can't answer the question, say "I can't tell" and explain why.
+- If the data is missing, stale, or can't answer the question, say "I can't tell" and explain why. Run quality_check when a reading looks odd.
+- Prefer summarise or compare over get_data for trends: they also draw the chart the user sees.
 - Plain words, no jargon. Reply in ${LANGUAGES[lang]}.`;
 }
 

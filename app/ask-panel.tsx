@@ -6,7 +6,9 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/input";
 import { Loading } from "@/components/loading";
+import { SeriesChart } from "@/components/series-chart";
 import type { DataCall } from "@/lib/ds2/types";
+import { AlertsFeed } from "./alerts-feed";
 
 const LANGS = [
   { code: "en", label: "English" },
@@ -47,6 +49,10 @@ export function AskPanel({ examples, source }: { examples: string[]; source: "co
   }
 
   const [headline, ...rest] = (result?.answer ?? "").split("\n");
+  const charted = [...(result?.calls ?? [])].reverse().find((c) => c.series?.some((s) => s.points.length > 1));
+  const chartTitle = charted
+    ? `${String(charted.params.column ?? "").replace(/_/g, " ")}, daily average (${charted.dataset})`
+    : undefined;
 
   return (
     <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_22rem]">
@@ -119,11 +125,14 @@ export function AskPanel({ examples, source }: { examples: string[]; source: "co
             {rest.join("\n").trim() && (
               <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">{rest.join("\n").trim()}</p>
             )}
+            {charted?.series && <SeriesChart series={charted.series} unit={charted.series[0]?.unit} title={chartTitle} />}
             <p className="mt-4 text-xs text-muted-foreground">
               Answered by {result.model} from {result.calls.length} data calls ({result.source === "connector" ? "live Connector" : "sample data"}).
             </p>
           </Card>
         )}
+
+        <AlertsFeed onAsk={(q) => ask(q)} disabled={busy} />
       </div>
 
       <Card className="h-fit">

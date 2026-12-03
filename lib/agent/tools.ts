@@ -2,7 +2,8 @@
 // datasets to read. Every call is logged so the screen can show its evidence.
 import type Anthropic from "@anthropic-ai/sdk";
 import { connectorMode, getRows, listDatasets } from "@/lib/ds2/connector";
-import type { DataCall, Query, Row } from "@/lib/ds2/types";
+import { dailySeries, limitIssues, qualityIssues } from "@/lib/ds2/quality";
+import type { DataCall, Dataset, Query, Row } from "@/lib/ds2/types";
 
 export const tools: Anthropic.Beta.BetaTool[] = [
   {
@@ -49,15 +50,50 @@ export const tools: Anthropic.Beta.BetaTool[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "quality_check",
+    description:
+      "Check one dataset for readings not to trust: stale sensors (no new data), empty values, impossible values (for example negative pollution), stuck sensors that repeat the same value, and latest readings past the dataset's limits. Use it for questions about data quality, and before relying on a dataset you are unsure about.",
+    input_schema: {
+      type: "object",
+      properties: { dataset: { type: "string" } },
+      required: ["dataset"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "compare",
+    description:
+      "Compare the same measure in two datasets side by side, for example PM10 in Murska Sobota (Slovenia) and Cluj-Napoca (Romania). Returns a summary of each and their daily averages.",
+    input_schema: {
+      type: "object",
+      properties: {
+        datasetA: { type: "string" },
+        datasetB: { type: "string" },
+        column: { type: "string", description: "Column to compare, for example pm10" },
+        columnB: { type: "string", description: "Column name in datasetB, only if it differs" },
+        from: { type: "string" },
+        to: { type: "string" },
+      },
+      required: ["datasetA", "datasetB", "column"],
+      additionalProperties: false,
+    },
+  },
 ];
 
-type Input = { dataset?: string; column?: string } & Query;
+type Input = { dataset?: string; column?: string; datasetA?: string; datasetB?: string; columnB?: string } & Query;
+
+async function datasetById(id: string): Promise<Dataset> {
+  const d = (await listDatasets()).find((x) => x.id === id);
+  if (!d) throw new Error(`Unknown dataset "${id}". Call list_datasets to see the ids.`);
+  return d;
+}
 
 export async function runTool(name: string, input: Input, log: DataCall[]): Promise<unknown> {
   const started = Date.now();
   const call: DataCall = {
     tool: name,
-    dataset: input.dataset,
+    dataset: input.dataset ?? (input.datasetA ? `${input.datasetA} vs ${input.datasetB}` : undefined),
     params: input,
     source: connectorMode(),
     rows: 0,
@@ -94,10 +130,42 @@ async function dispatch(name: string, input: Input, call: DataCall) {
 
   if (name === "summarise") {
     const column = need(input.column, "column");
-    const rows = await getRows(need(input.dataset, "dataset"), { ...query, limit: 10_000 });
+    const dataset = await datasetById(need(input.dataset, "dataset"));
+    const rows = await getRows(dataset.id, { ...query, limit: 10_000 });
     call.rows = rows.length;
     call.preview = rows.slice(-5);
-    return summarise(rows, column);
+    const groupFixed = dataset.groupField && input.where?.[dataset.groupField] !== undefined;
+    call.series = dailySeries(dataset, rows, column, !groupFixed);
+    return { ...summarise(rows, column), normal: dataset.normal };
+  }
+
+  if (name === "quality_check") {
+    const dataset = await datasetById(need(input.dataset, "dataset"));
+    const rows = await getRows(dataset.id, { limit: 10_000 });
+    call.rows = rows.length;
+    const issues = [...qualityIssues(dataset, rows), ...limitIssues(dataset, rows)];
+    call.preview = issues.slice(0, 5).map((i) => ({ problem: i.kind, where: i.where ?? null, detail: i.detail }));
+    return { dataset: dataset.id, rows: rows.length, issues, ok: issues.length === 0 };
+  }
+
+  if (name === "compare") {
+    const column = need(input.column, "column");
+    const a = await datasetById(need(input.datasetA, "datasetA"));
+    const b = await datasetById(need(input.datasetB, "datasetB"));
+    const colB = input.columnB ?? column;
+    const [rowsA, rowsB] = await Promise.all([
+      getRows(a.id, { ...query, limit: 10_000 }),
+      getRows(b.id, { ...query, limit: 10_000 }),
+    ]);
+    call.rows = rowsA.length + rowsB.length;
+    call.preview = [...rowsA.slice(-2), ...rowsB.slice(-2)];
+    const [sa] = dailySeries(a, rowsA, column, false);
+    const [sb] = dailySeries(b, rowsB, colB, false);
+    call.series = [sa, sb];
+    return {
+      [a.id]: { name: a.name, pilot: a.pilot, ...summarise(rowsA, column), daily: sa.points, normal: a.normal },
+      [b.id]: { name: b.name, pilot: b.pilot, ...summarise(rowsB, colB), daily: sb.points, normal: b.normal },
+    };
   }
 
   throw new Error(`Unknown tool ${name}`);

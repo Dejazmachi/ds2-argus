@@ -17,6 +17,9 @@ export const sampleDatasets: Dataset[] = [
       { name: "soil_temp", unit: "°C" },
     ],
     normal: "Tomatoes need soil moisture above 25%. Below 20% the plants are stressed.",
+    groupField: "field_id",
+    cadenceHours: 24,
+    limits: [{ column: "soil_moisture", below: 25, meaning: "below the 25% tomatoes need" }],
   },
   {
     id: "gr-weather",
@@ -31,6 +34,7 @@ export const sampleDatasets: Dataset[] = [
       { name: "forecast", description: "1 when the row is a forecast, 0 when measured" },
     ],
     normal: "Early December normally brings 2 to 5 mm of rain on a wet day.",
+    cadenceHours: 24,
   },
   {
     id: "gr-irrigation",
@@ -39,6 +43,7 @@ export const sampleDatasets: Dataset[] = [
     description: "Water given to each field per day.",
     timeField: "time",
     fields: [{ name: "time" }, { name: "field_id" }, { name: "water", unit: "m³" }],
+    groupField: "field_id",
   },
   {
     id: "gr-yield",
@@ -47,6 +52,31 @@ export const sampleDatasets: Dataset[] = [
     description: "Yield per field per season.",
     timeField: "time",
     fields: [{ name: "time" }, { name: "field_id" }, { name: "crop" }, { name: "yield", unit: "t/ha" }],
+    groupField: "field_id",
+  },
+  {
+    id: "si-air",
+    name: "Air quality, Murska Sobota",
+    pilot: "Slovenia",
+    description: "Daily average PM10 and NO2 per monitoring station.",
+    timeField: "time",
+    fields: [{ name: "time" }, { name: "station" }, { name: "pm10", unit: "µg/m³" }, { name: "no2", unit: "µg/m³" }],
+    normal: "The EU daily limit for PM10 is 50 µg/m³. Winter days with little wind often go above it.",
+    groupField: "station",
+    cadenceHours: 24,
+    limits: [{ column: "pm10", above: 50, meaning: "above the EU daily limit of 50 µg/m³" }],
+  },
+  {
+    id: "ro-air",
+    name: "Air quality, Cluj-Napoca",
+    pilot: "Romania",
+    description: "Daily average PM10 and NO2 per monitoring station.",
+    timeField: "time",
+    fields: [{ name: "time" }, { name: "station" }, { name: "pm10", unit: "µg/m³" }, { name: "no2", unit: "µg/m³" }],
+    normal: "The EU daily limit for PM10 is 50 µg/m³.",
+    groupField: "station",
+    cadenceHours: 24,
+    limits: [{ column: "pm10", above: 50, meaning: "above the EU daily limit of 50 µg/m³" }],
   },
 ];
 
@@ -96,6 +126,19 @@ function yieldRows(): Row[] {
   ];
 }
 
+// Murska Sobota: Center is high and rising. Rakičan stopped reporting 3 days ago (stale).
+// Cluj: Centru is moderate. Mărăști has one impossible negative reading.
+function airRows(stations: Record<string, (number | null)[]>): Row[] {
+  const rows: Row[] = [];
+  for (const [station, values] of Object.entries(stations)) {
+    values.forEach((v, i) => {
+      if (v === null) return;
+      rows.push({ time: day(i - 6), station, pm10: v, no2: Math.round(Math.abs(v) * 0.6) });
+    });
+  }
+  return rows;
+}
+
 export function sampleRows(datasetId: string): Row[] {
   switch (datasetId) {
     case "gr-soil":
@@ -106,6 +149,10 @@ export function sampleRows(datasetId: string): Row[] {
       return irrigationRows();
     case "gr-yield":
       return yieldRows();
+    case "si-air":
+      return airRows({ Center: [38, 41, 44, 47, 52, 56, 58], "Rakičan": [30, 33, 35, 36, null, null, null] });
+    case "ro-air":
+      return airRows({ Centru: [34, 31, 36, 33, 35, 32, 30], "Mărăști": [28, 27, -5, 29, 30, 28, 27] });
     default:
       return [];
   }
