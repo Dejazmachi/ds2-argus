@@ -5,7 +5,17 @@ arguscomponent1:
     ANTHROPIC_API_KEY: ""
     AI_MODEL: "claude-opus-5-5"
     # Our ids for the DS2 data offers, comma separated. Empty means Argus runs on sample data.
-    DS2_DATASETS: ""
-    # One URL and token per id, from Local Catalog > My Acquired Assets > Fetch Data. Example for id gr-soil:
-    DS2_GR_SOIL_URL: ""
+    DS2_DATASETS: "gr-soil,gr-irrigation,gr-yield"
+    # One URL and token per id, from Local Catalog > My Acquired Assets > Fetch Data.
+    DS2_GR_SOIL_URL: "https://ds2dataplane.idt.digiagro.ds2.agronit.gr/api/public"
     DS2_GR_SOIL_TOKEN: ""
+    DS2_GR_SOIL_NAME: "Greek Soil and Weather Sensor Data"
+    DS2_GR_SOIL_PILOT: "Greece"
+    DS2_GR_IRRIGATION_URL: "https://ds2dataplane.idt.digiagro.ds2.agronit.gr/api/public"
+    DS2_GR_IRRIGATION_TOKEN: ""
+    DS2_GR_IRRIGATION_NAME: "Greek Irrigation Data"
+    DS2_GR_IRRIGATION_PILOT: "Greece"
+    DS2_GR_YIELD_URL: "https://ds2dataplane.idt.digiagro.ds2.agronit.gr/api/public"
+    DS2_GR_YIELD_TOKEN: ""
+    DS2_GR_YIELD_NAME: "Greek Crop Yield Data"
+    DS2_GR_YIELD_PILOT: "Greece"

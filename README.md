@@ -1,21 +1,29 @@
 # Argus
 
-**An AI agent that watches DS2 pilot data and warns farmers and cities before trouble hits.** Built for the DS2 Hackathon 2026 ("Make the Pilot Data Make Sense").
+**An AI agent that watches Greek farm data in DS2 and tells farmers what needs attention, and why.** Built for the DS2 Hackathon 2026 ("Make the Pilot Data Make Sense").
 
-Argus is named after the hundred-eyed watchman of Greek myth. It reads the DS2 pilot datasets through the DS2 Connector and turns them into plain answers: a decision, the reason, what's normal, and the exact readings it used.
+Argus is named after the hundred-eyed watchman of Greek myth. It reads three Greek pilot data offers through the DS2 Connector (live soil and weather sensors, irrigation seasons and crop yields for about 260 fields) and turns them into plain answers: a decision, the reason, what's normal, and the exact readings it used.
 
-> "Should I water field 2 tomorrow?"
-> **No, don't water field 2 tomorrow.** Soil moisture is 31%, above the 25% tomatoes need, and 6.5 mm of rain is forecast for tomorrow. (Soil sensors and weather forecast, read a few seconds ago through the Connector.)
+> "Did field O1.2 get more apples in the years it got more water?"
+> **Not really.** 2021 got the most water (694 mm, 120% of the crop's need) and gave the fewest apples. The best years, 2024 and 2025, got middle-to-high amounts, and the trees were never short of water. (Irrigation and yield data, 2020 to 2025, read live through the Connector.)
 
 ## Who it's for
 
-| User | Pilot | Example question |
-| --- | --- | --- |
-| Farmer (main story) | Greece: soil, weather, irrigation, yield | "Which of my fields needs attention this week, and why?" |
-| City officer | Slovenia (Murska Sobota) and Romania (Cluj-Napoca) | "How does air quality this week in Murska Sobota compare with Cluj?" |
-| Data consumer | Any of the 15 datasets | "Which sensors look wrong or stale today?" |
+| User | Example question |
+| --- | --- |
+| Farmer | "Which fields in Larisa need water today, and why?" |
+| Agronomist | "Did field O1.2 get more apples in the years it got more water?" |
+| Data consumer | "Which soil sensors should I not trust today?" |
 
 It answers in English, Greek, Slovenian or Romanian.
+
+## What it watches
+
+| Data offer | What Argus does with it |
+| --- | --- |
+| Greek Soil and Weather Sensor Data (hourly, live) | Soil dryness alerts (above 60 cb), sensors off the scale (190 cb and up), impossible readings, stuck or silent sensors. Fields that share one sensor are counted once. |
+| Greek Irrigation Data (per field and season) | Water given in mm, and useful rain plus irrigation against the crop's need. Alerts above 130%. |
+| Greek Crop Yield Data (per field and year) | Yield per stremma, joined to irrigation by field and year. |
 
 ## How it works
 
