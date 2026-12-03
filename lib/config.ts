@@ -1,11 +1,12 @@
-// Edit this file first at every event. Everything on the landing page reads from it.
+// Product copy. Everything on the page header reads from here.
 export const product = {
-  name: "Hacka",
-  oneLiner: "For [persona], who [pain], we [solution].",
-  tagline: "Replace this with the one sentence a judge should remember.",
-  persona: "Who exactly is this for?",
-  pain: "One painful moment, with a sourced number.",
-  before: { label: "Before", value: "13 hours" },
-  after: { label: "After", value: "3 minutes" },
-  sponsorTech: ["Sponsor API 1", "Sponsor API 2"],
+  name: "Argus",
+  oneLiner: "Ask the DS2 pilot data a question. Get a decision, the reason, and the readings behind it.",
+  tagline: "An AI agent that watches Greek open data and warns farmers before trouble hits.",
+  persona: "A tomato farmer in Greece, a city officer in Murska Sobota or Cluj, or anyone using DS2 pilot data.",
+  examples: [
+    "Should I water field 2 tomorrow?",
+    "Which of my fields needs attention this week, and why?",
+    "How did irrigation relate to yield last season?",
+  ],
 };
