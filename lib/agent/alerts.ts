@@ -3,6 +3,7 @@
 import { getRows, listDatasets } from "@/lib/ds2/connector";
 import { colName, limitIssues, qualityIssues, type Issue } from "@/lib/ds2/quality";
 import type { Dataset, Pilot } from "@/lib/ds2/types";
+import { watchSensors, type Live, type Region, type Watch } from "./watch";
 
 export type Alert = {
   level: "warning" | "data";
@@ -14,11 +15,14 @@ export type Alert = {
   ask: string;
 };
 
-export async function computeAlerts(): Promise<{ alerts: Alert[]; checked: string[]; failed: string[] }> {
+export type Feed = { alerts: Alert[]; checked: string[]; failed: string[]; live?: Live; watch: Watch[]; regions: Region[] };
+
+export async function computeAlerts(): Promise<Feed> {
   const datasets = await listDatasets();
   const alerts: Alert[] = [];
   const checked: string[] = [];
   const failed: string[] = [];
+  let sensorWatch: ReturnType<typeof watchSensors>;
 
   await Promise.all(
     datasets.map(async (d) => {
@@ -27,6 +31,7 @@ export async function computeAlerts(): Promise<{ alerts: Alert[]; checked: strin
         checked.push(d.id);
         alerts.push(...(await limitAlerts(d, limitIssues(d, rows), datasets)));
         alerts.push(...collapse(d, qualityIssues(d, rows)));
+        sensorWatch ??= watchSensors(d, rows);
       } catch {
         failed.push(d.id);
       }
@@ -39,7 +44,7 @@ export async function computeAlerts(): Promise<{ alerts: Alert[]; checked: strin
       (a.level === b.level ? 0 : a.level === "warning" ? -1 : 1) ||
       pilotOrder.indexOf(a.pilot) - pilotOrder.indexOf(b.pilot),
   );
-  return { alerts, checked, failed };
+  return { alerts, checked, failed, live: sensorWatch?.live, watch: sensorWatch?.watch ?? [], regions: sensorWatch?.regions ?? [] };
 }
 
 /** Up to 3 places get their own alert; more than that become one alert that names the worst five. */

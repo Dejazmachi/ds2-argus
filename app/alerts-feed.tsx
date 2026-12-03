@@ -5,14 +5,16 @@ import { AlertTriangle, Database, RefreshCw } from "lucide-react";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/loading";
-import type { Alert } from "@/lib/agent/alerts";
+import type { Feed } from "@/lib/agent/alerts";
+import { LiveStrip, RegionMap, WateringWatch } from "./live-panel";
 
-type Feed = { alerts: Alert[]; checked: string[]; failed: string[] };
+const REFRESH_MS = 60_000;
 
 export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; disabled?: boolean }) {
   const [feed, setFeed] = useState<Feed>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
+  const [nextCheck, setNextCheck] = useState(() => Date.now() + REFRESH_MS);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -26,11 +28,15 @@ export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; di
       setError(err instanceof Error ? err.message : "Couldn't check the data.");
     } finally {
       setBusy(false);
+      setNextCheck(Date.now() + REFRESH_MS);
     }
   }, []);
 
   useEffect(() => {
     load();
+    // Live monitoring: check the Connector again every minute.
+    const id = setInterval(load, REFRESH_MS);
+    return () => clearInterval(id);
   }, [load]);
 
   return (
@@ -42,13 +48,16 @@ export function AlertsFeed({ onAsk, disabled }: { onAsk: (q: string) => void; di
         </Button>
       </div>
 
-      {busy && <Loading label="Checking every dataset..." />}
+      {busy && !feed && <Loading label="Checking every dataset..." />}
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
-      {feed && !busy && (
+      {feed && (
         <>
+          <LiveStrip live={feed.live} nextCheck={nextCheck} refreshing={busy} />
+          <WateringWatch watch={feed.watch ?? []} onAsk={onAsk} disabled={disabled} />
+          <RegionMap regions={feed.regions ?? []} />
           <p className="mb-3 text-xs text-muted-foreground">
-            Checked {feed.checked.length} datasets just now
+            Checked {feed.checked.length} datasets
             {feed.failed.length ? `. Couldn't reach: ${feed.failed.join(", ")}` : ""}.
             {feed.alerts.length === 0 && " Nothing needs attention."}
           </p>
