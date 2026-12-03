@@ -17,12 +17,14 @@ export function AlertsFeed({
   view = "farmer",
   area = "",
   onAreas,
+  onArea,
 }: {
   onAsk: (q: string) => void;
   disabled?: boolean;
   view?: "farmer" | "scientist";
   area?: string;
   onAreas?: (areas: string[]) => void;
+  onArea?: (area: string) => void;
 }) {
   const [feed, setFeed] = useState<Feed>();
   const [error, setError] = useState<string>();
@@ -88,6 +90,14 @@ export function AlertsFeed({
             refreshing={busy}
             simple={view === "farmer"}
           />
+          {view === "farmer" && (
+            <RegionMap
+              regions={feed.regions ?? []}
+              area={area}
+              simple
+              onSelect={(r) => onArea?.(r === area ? "" : r)}
+            />
+          )}
           <FieldsGlance
             levels={(feed.levels ?? []).filter(
               (l) => !area || l.region === area,

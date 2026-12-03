@@ -259,6 +259,7 @@ export function AskPanel({
       view={view}
       area={area}
       onAreas={setAreas}
+      onArea={setArea}
     />
   );
 

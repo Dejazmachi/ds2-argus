@@ -59,3 +59,6 @@ body {
 .answer th, .answer td { border-bottom: 1px solid var(--color-border, #e5e7eb); padding: 0.35rem 0.5rem; text-align: left; }
 .answer th { font-weight: 600; }
 .answer .table-wrap, .answer table { display: block; overflow-x: auto; }
+
+/* No square focus box on tapped map circles; the selected circle gets its own dark ring. */
+path.leaflet-interactive:focus { outline: none; }
