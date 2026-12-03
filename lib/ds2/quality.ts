@@ -83,7 +83,7 @@ export function qualityIssues(dataset: Dataset, rows: Row[]): Issue[] {
       const field = dataset.fields.find((f) => f.name === col);
       const lastValue = Number(last[col]);
       if (field?.max !== undefined && Number.isFinite(lastValue) && lastValue >= field.max) {
-        issues.push({ kind: "offscale", where, column: col, time: String(last[t]), value: lastValue, detail: `${colName(dataset, col)} reads ${lastValue}, the top of the sensor's scale. The soil may be very dry, or the sensor has lost contact.` });
+        issues.push({ kind: "offscale", where, column: col, time: String(last[t]), value: lastValue, detail: `${colName(dataset, col)} reads ${round(lastValue)}, the top of the sensor's scale. The soil may be very dry, or the sensor has lost contact.` });
       }
       const bad = sorted.filter((r) => impossible(field, Number(r[col])));
       if (bad.length) {
