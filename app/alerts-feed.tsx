@@ -9,6 +9,7 @@ import type { Feed } from "@/lib/agent/alerts";
 import { LiveStrip, RainOutlook, RegionMap, WateringWatch } from "./live-panel";
 import { FieldsGlance } from "./fields-glance";
 import { TodayPlan } from "./today-plan";
+import { MissionBoard } from "./mission-board";
 import { PilotCharts } from "./pilot-charts";
 import { MapPin } from "lucide-react";
 
@@ -59,6 +60,57 @@ export function AlertsFeed({
     return () => clearInterval(id);
   }, [load]);
 
+  const alertList = feed && (
+    <ul className="space-y-2">
+      {feed.alerts
+        .filter(
+          (a) =>
+            view === "scientist" ||
+            (a.level === "warning" &&
+              (!area || `${a.title} ${a.why}`.includes(area))),
+        )
+        .map((a, i) => (
+          <li
+            key={i}
+            className="flex gap-3 rounded-lg border border-border p-3"
+          >
+            {a.level === "warning" ? (
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-label="Warning"
+              />
+            ) : (
+              <Database
+                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                aria-label="Data problem"
+              />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">
+                {view === "farmer" ? (a.simple ?? a.title) : a.title}
+              </p>
+              {view === "scientist" && (
+                <p className="text-xs text-muted-foreground">
+                  {a.pilot} · {a.datasetName}
+                </p>
+              )}
+              <p className="mt-1 text-sm">
+                {view === "farmer" ? (a.simpleWhy ?? a.why) : a.why}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              className="h-fit shrink-0 px-2 py-1 text-xs"
+              onClick={() => onAsk(a.ask)}
+              disabled={disabled}
+            >
+              {view === "farmer" ? "What should I do?" : "Ask Argus"}
+            </Button>
+          </li>
+        ))}
+    </ul>
+  );
+
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -95,12 +147,25 @@ export function AlertsFeed({
 
       {feed && (
         <>
-          <LiveStrip
-            live={feed.live}
-            nextCheck={nextCheck}
-            refreshing={busy}
-            simple={view === "farmer"}
-          />
+          {view === "farmer" ? (
+            <MissionBoard
+              levels={(feed.levels ?? []).filter(
+                (l) => !area || l.region === area,
+              )}
+              rain={feed.rain ?? []}
+              watch={feed.watch ?? []}
+              live={feed.live}
+              area={area}
+              onAsk={onAsk}
+              disabled={disabled}
+            />
+          ) : (
+            <LiveStrip
+              live={feed.live}
+              nextCheck={nextCheck}
+              refreshing={busy}
+            />
+          )}
           {view === "farmer" && (feed.regions ?? []).length > 1 && (
             <div className="mb-3">
               <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
@@ -200,54 +265,27 @@ export function AlertsFeed({
               .{feed.alerts.length === 0 && " Nothing needs attention."}
             </p>
           )}
-          <ul className="space-y-2">
-            {feed.alerts
-              .filter(
-                (a) =>
-                  view === "scientist" ||
-                  (a.level === "warning" &&
-                    (!area || `${a.title} ${a.why}`.includes(area))),
-              )
-              .map((a, i) => (
-                <li
-                  key={i}
-                  className="flex gap-3 rounded-lg border border-border p-3"
-                >
-                  {a.level === "warning" ? (
-                    <AlertTriangle
-                      className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
-                      aria-label="Warning"
-                    />
-                  ) : (
-                    <Database
-                      className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-                      aria-label="Data problem"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">
-                      {view === "farmer" ? (a.simple ?? a.title) : a.title}
-                    </p>
-                    {view === "scientist" && (
-                      <p className="text-xs text-muted-foreground">
-                        {a.pilot} · {a.datasetName}
-                      </p>
-                    )}
-                    <p className="mt-1 text-sm">
-                      {view === "farmer" ? (a.simpleWhy ?? a.why) : a.why}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    className="h-fit shrink-0 px-2 py-1 text-xs"
-                    onClick={() => onAsk(a.ask)}
-                    disabled={disabled}
-                  >
-                    {view === "farmer" ? "What should I do?" : "Ask Argus"}
-                  </Button>
-                </li>
-              ))}
-          </ul>
+          {view === "farmer" ? (
+            <details className="group rounded-2xl border border-border p-4">
+              <summary className="cursor-pointer text-sm font-semibold">
+                More warnings and history (
+                {
+                  feed.alerts.filter(
+                    (a) =>
+                      a.level === "warning" &&
+                      (!area || `${a.title} ${a.why}`.includes(area)),
+                  ).length
+                }
+                )
+                <span className="ml-1 font-normal text-muted-foreground">
+                  tap to open
+                </span>
+              </summary>
+              <div className="mt-3">{alertList}</div>
+            </details>
+          ) : (
+            alertList
+          )}
           {view === "farmer" && feed.alerts.some((a) => a.level === "data") && (
             <p className="mt-3 text-xs text-muted-foreground">
               A few sensors may need a look, because some of their readings

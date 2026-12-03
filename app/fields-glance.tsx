@@ -124,7 +124,8 @@ export function FieldsGlance({
   const sorted = [...levels].sort((a, b) =>
     a.value === null ? 1 : b.value === null ? -1 : b.value - a.value,
   );
-  const shown = showAll ? sorted : sorted.slice(0, 6);
+  const first = simple ? 4 : 6;
+  const shown = showAll ? sorted : sorted.slice(0, first);
 
   return (
     <div className="mb-3 rounded-2xl border border-border p-4">
@@ -251,7 +252,7 @@ export function FieldsGlance({
           );
         })}
       </ul>
-      {sorted.length > 6 && (
+      {sorted.length > first && (
         <button
           className="mt-3 text-xs text-muted-foreground underline"
           onClick={() => setShowAll((v) => !v)}

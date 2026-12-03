@@ -7,7 +7,11 @@ export const dynamic = "force-dynamic";
 export default function Home() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-10">
-      <AskPanel examples={product.examples} source={connectorMode()} headings={{ title: product.oneLiner, subtitle: product.tagline }} />
+      <AskPanel
+        examples={product.examples}
+        source={connectorMode()}
+        headings={{ title: product.oneLiner, subtitle: product.tagline }}
+      />
     </main>
   );
 }

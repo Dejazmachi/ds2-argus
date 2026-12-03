@@ -16,7 +16,7 @@ import type { Level } from "@/lib/agent/watch";
 import type { Forecast } from "@/lib/weather";
 
 // When to say "water": the farmer picks. Normal (60 cb) is the Watermark "water soon" line, the same as the gauges.
-const TIMING = [
+export const TIMING = [
   {
     key: "early",
     label: "Early",
@@ -38,13 +38,23 @@ const TIMING = [
 ] as const;
 
 /** A setting kept in this browser only. Works without storage (private mode, previews). */
-function useStored<T>(key: string, init: T): [T, (v: T) => void] {
+export function useStored<T>(key: string, init: T): [T, (v: T) => void] {
   const [value, setValue] = useState<T>(init);
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw !== null) setValue(JSON.parse(raw));
-    } catch {}
+    const read = () => {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw !== null) setValue(JSON.parse(raw));
+      } catch {}
+    };
+    read();
+    // Other parts of the page using the same setting update together.
+    const on = (e: Event) => {
+      if ((e as CustomEvent).detail?.key === key)
+        setValue((e as CustomEvent).detail.value);
+    };
+    window.addEventListener("argus-store", on);
+    return () => window.removeEventListener("argus-store", on);
   }, [key]);
   return [
     value,
@@ -53,6 +63,9 @@ function useStored<T>(key: string, init: T): [T, (v: T) => void] {
       try {
         localStorage.setItem(key, JSON.stringify(v));
       } catch {}
+      window.dispatchEvent(
+        new CustomEvent("argus-store", { detail: { key, value: v } }),
+      );
     },
   ];
 }
@@ -159,6 +172,7 @@ export function TodayPlan({
   const areas = new Set(levels.map((l) => l.region));
   const frost = weatherRisk(rain, areas, "frost");
   const heat = weatherRisk(rain, areas, "heat");
+
 
   const rows = [
     water.length > 0 && {

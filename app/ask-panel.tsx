@@ -101,12 +101,18 @@ type Result = {
   source: string;
 };
 
-const VOICE_LANG: Record<string, string> = { en: "en-GB", el: "el-GR", sl: "sl-SI", ro: "ro-RO" };
+const VOICE_LANG: Record<string, string> = {
+  en: "en-GB",
+  el: "el-GR",
+  sl: "sl-SI",
+  ro: "ro-RO",
+};
 
 /** Reads the answer aloud with the browser's own voice, for farmers out in the field. */
 function SpeakButton({ text, lang }: { text: string; lang: string }) {
   const [speaking, setSpeaking] = useState(false);
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  if (typeof window === "undefined" || !("speechSynthesis" in window))
+    return null;
   function toggle() {
     const synth = window.speechSynthesis;
     if (speaking) {
@@ -121,7 +127,9 @@ function SpeakButton({ text, lang }: { text: string; lang: string }) {
       .trim();
     const u = new SpeechSynthesisUtterance(plain);
     u.lang = VOICE_LANG[lang] ?? "en-GB";
-    const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith(u.lang.slice(0, 2)));
+    const voice = synth
+      .getVoices()
+      .find((v) => v.lang.toLowerCase().startsWith(u.lang.slice(0, 2)));
     if (voice) u.voice = voice;
     u.onend = () => setSpeaking(false);
     u.onerror = () => setSpeaking(false);
@@ -135,7 +143,11 @@ function SpeakButton({ text, lang }: { text: string; lang: string }) {
       className="flex shrink-0 items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm hover:bg-muted"
       aria-label={speaking ? "Stop reading" : "Read the answer aloud"}
     >
-      {speaking ? <Square className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
+      {speaking ? (
+        <Square className="h-4 w-4" aria-hidden />
+      ) : (
+        <Volume2 className="h-4 w-4" aria-hidden />
+      )}
       {speaking ? "Stop" : "Listen"}
     </button>
   );
@@ -487,8 +499,8 @@ export function AskPanel({
               </ol>
               <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
-                From the live sensors on your farms and the public weather forecast. Switch to Scientist to
-                see the raw numbers.
+                From the live sensors on your farms and the public weather
+                forecast. Switch to Scientist to see the raw numbers.
               </p>
             </>
           )}
