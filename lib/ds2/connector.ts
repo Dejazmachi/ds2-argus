@@ -83,6 +83,8 @@ async function describeLive(id: string): Promise<Dataset> {
   const timeField =
     keys.find((k) => /^(time|timestamp|date|datetime)$/i.test(k)) ??
     keys.find((k) => /time|date|start/i.test(k) && items.some((r) => Number.isFinite(Date.parse(String(r[k]))))) ??
+    // Yearly records with no date (for example crop yields) are timed by their year.
+    keys.find((k) => k === "year" && items.some((r) => /^\d{4}$/.test(String(r[k])))) ??
     "time";
   const groupField =
     (known?.groupField && keys.includes(known.groupField) ? known.groupField : undefined) ??
@@ -151,7 +153,10 @@ export async function getRows(datasetId: string, query: Query = {}): Promise<Row
 }
 
 /** Reads the newest MAX_PAGES pages (in the time window, when one is given). */
-async function fetchLive(dataset: Dataset, { from, to }: Query): Promise<Row[]> {
+async function fetchLive(dataset: Dataset, query: Query): Promise<Row[]> {
+  // Seasonal offers don't take a date window, so we read them whole and filter here (applyQuery).
+  const yearly = (dataset.cadenceHours ?? 24) > 24 * 300;
+  const { from, to } = yearly ? {} : query;
   const first = await fetchPage(dataset.id, { from, to });
   const info = apiInfo.get(dataset.id);
   if (!info || info.style === "none" || !first.total || first.total <= first.items.length) return first.items;
@@ -320,9 +325,11 @@ function titleCase(s: string) {
 
 function applyQuery(rows: Row[], dataset: Dataset, { from, to, where, limit = 200 }: Query): Row[] {
   const t = dataset.timeField;
+  // A year column compares with the year part of the window.
+  const cut = (v: string) => (t === "year" ? v.slice(0, 4) : v);
   return rows
-    .filter((r) => !from || String(r[t]) >= from)
-    .filter((r) => !to || String(r[t]) <= to)
+    .filter((r) => !from || String(r[t]) >= cut(from))
+    .filter((r) => !to || String(r[t]) <= cut(to))
     .filter((r) => !where || Object.entries(where).every(([k, v]) => String(r[k]).toLowerCase() === String(v).toLowerCase()))
     .sort((a, b) => String(a[t]).localeCompare(String(b[t])))
     .slice(-limit);
