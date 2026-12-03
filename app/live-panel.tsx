@@ -134,7 +134,8 @@ export function RegionMap({ regions, area, onSelect, simple }: { regions: Region
       lat: r.lat,
       lng: r.lng,
       color: COLOURS[status],
-      radius: 6 + Math.sqrt(r.fields) * 2,
+      radius: Math.min(16, 6 + Math.sqrt(r.fields)),
+      name: simple ? r.region : undefined,
       label: simple
         ? `${r.region}: ${r.fields} fields, ${r.dry} need water. Tap to pick.`
         : `${r.region}: ${r.fields} fields. ${r.dry} dry, ${r.ok} fine, ${r.offscale} off the scale.`,
@@ -142,7 +143,7 @@ export function RegionMap({ regions, area, onSelect, simple }: { regions: Region
   });
   return (
     <div className="mb-3">
-      <MapView pins={pins} zoom={6} center={[39.2, 23.0]} className="h-72" onSelect={onSelect} />
+      <MapView pins={pins} zoom={6} center={[39.2, 23.0]} fit className="h-80" onSelect={onSelect} />
       <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
         <span><span style={{ color: COLOURS.dry }}>●</span> {simple ? "many need water" : "mostly dry"}</span>
         <span><span style={{ color: COLOURS.ok }}>●</span> {simple ? "doing fine" : "mostly fine"}</span>
